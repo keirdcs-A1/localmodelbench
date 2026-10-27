@@ -36,6 +36,20 @@ export const cases = [
       { call: "titleCase('')", expect: "" },
     ],
   },
+  {
+    id: "code-group-by",
+    tier: "easy",
+    functionName: "groupBy",
+    prompt:
+      "Write a JavaScript function `groupBy(items, keyFn)` that groups an array of items into a plain object. " +
+      "keyFn is a function returning the group key for an item. Preserve the original order within each group. " +
+      "An empty array returns an empty object.",
+    tests: [
+      { call: "groupBy([1,2,3,4], n => n % 2 === 0 ? 'even' : 'odd')", expect: { odd: [1, 3], even: [2, 4] } },
+      { call: "groupBy([], x => x)", expect: {} },
+      { call: "groupBy(['apple','avocado','banana'], s => s[0])", expect: { a: ["apple", "avocado"], b: ["banana"] } },
+    ],
+  },
 
   // ---------------- medium ----------------
   {
@@ -57,17 +71,20 @@ export const cases = [
     ],
   },
   {
-    id: "code-group-by",
+    id: "code-debounce-logic",
     tier: "medium",
-    functionName: "groupBy",
+    functionName: "compressRanges",
     prompt:
-      "Write a JavaScript function `groupBy(items, keyFn)` that groups an array of items into a plain object. " +
-      "keyFn is a function returning the group key for an item. Preserve the original order within each group. " +
-      "An empty array returns an empty object.",
+      "Write a JavaScript function `compressRanges(numbers)` that takes a sorted array of unique integers and " +
+      "returns a compact string. Runs of three or more consecutive numbers become 'start-end'; anything else is " +
+      "listed individually. Items are joined with a comma and no spaces. " +
+      "For example [1,2,3,5,7,8,9,10] becomes '1-3,5,7-10'. An empty array returns an empty string.",
     tests: [
-      { call: "groupBy([1,2,3,4], n => n % 2 === 0 ? 'even' : 'odd')", expect: { odd: [1, 3], even: [2, 4] } },
-      { call: "groupBy([], x => x)", expect: {} },
-      { call: "groupBy(['apple','avocado','banana'], s => s[0])", expect: { a: ["apple", "avocado"], b: ["banana"] } },
+      { call: "compressRanges([1,2,3,5,7,8,9,10])", expect: "1-3,5,7-10" },
+      { call: "compressRanges([1,2,4,5])", expect: "1,2,4,5" },
+      { call: "compressRanges([])", expect: "" },
+      { call: "compressRanges([9])", expect: "9" },
+      { call: "compressRanges([-3,-2,-1,4])", expect: "-3--1,4" },
     ],
   },
   {
@@ -83,6 +100,7 @@ export const cases = [
       { call: "mergeIntervals([[5,6],[1,2]])", expect: [[1, 2], [5, 6]] },
       { call: "mergeIntervals([[1,4],[4,5]])", expect: [[1, 5]] },
       { call: "mergeIntervals([])", expect: [] },
+      { call: "mergeIntervals([[8,10],[2,6],[1,3],[15,18]])", expect: [[1, 6], [8, 10], [15, 18]] },
     ],
   },
 
@@ -104,23 +122,6 @@ export const cases = [
     ],
   },
   {
-    id: "code-debounce-logic",
-    tier: "hard",
-    functionName: "compressRanges",
-    prompt:
-      "Write a JavaScript function `compressRanges(numbers)` that takes a sorted array of unique integers and " +
-      "returns a compact string. Runs of three or more consecutive numbers become 'start-end'; anything else is " +
-      "listed individually. Items are joined with a comma and no spaces. " +
-      "For example [1,2,3,5,7,8,9,10] becomes '1-3,5,7-10'. An empty array returns an empty string.",
-    tests: [
-      { call: "compressRanges([1,2,3,5,7,8,9,10])", expect: "1-3,5,7-10" },
-      { call: "compressRanges([1,2,4,5])", expect: "1,2,4,5" },
-      { call: "compressRanges([])", expect: "" },
-      { call: "compressRanges([9])", expect: "9" },
-      { call: "compressRanges([-3,-2,-1,4])", expect: "-3--1,4" },
-    ],
-  },
-  {
     id: "code-deep-equal",
     tier: "hard",
     functionName: "deepEqual",
@@ -134,6 +135,38 @@ export const cases = [
       { call: "deepEqual(NaN, NaN)", expect: true },
       { call: "deepEqual({a:1}, {a:1,b:2})", expect: false },
       { call: "deepEqual(null, undefined)", expect: false },
+    ],
+  },
+  {
+    id: "code-topological-sort",
+    tier: "hard",
+    functionName: "resolveDependencies",
+    prompt:
+      "Write a JavaScript function `resolveDependencies(graph)` that performs topological sorting on a dependency " +
+      "graph. `graph` is a plain object where each key is a package name and its value is an array of package names it " +
+      "directly depends on. Return an array of package names in valid installation order (dependencies before dependents). " +
+      "If the graph contains a cyclic dependency, return null. For independent packages with equal depth, order by package name alphabetically.",
+    tests: [
+      {
+        call: "resolveDependencies({ a: ['b', 'c'], b: ['d'], c: ['d'], d: [] })",
+        expect: ["d", "b", "c", "a"],
+      },
+      {
+        call: "resolveDependencies({ a: ['b'], b: ['a'] })",
+        expect: null,
+      },
+      {
+        call: "resolveDependencies({ x: [], y: [], z: [] })",
+        expect: ["x", "y", "z"],
+      },
+      {
+        call: "resolveDependencies({ core: [], ui: ['core'], cli: ['core', 'ui'], test: ['cli'] })",
+        expect: ["core", "ui", "cli", "test"],
+      },
+      {
+        call: "resolveDependencies({})",
+        expect: [],
+      },
     ],
   },
 ];

@@ -93,6 +93,17 @@ section[hidden] { display: none; }
 fieldset { border: 0; padding: 0; margin: 0; }
 legend { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 8px; }
 
+.run-settings {
+  display: flex; gap: 16px; align-items: end; flex-wrap: wrap;
+  border-top: 1px solid var(--gridline); margin-top: 16px; padding-top: 14px;
+}
+.run-settings label { display: grid; gap: 5px; font-size: 12px; color: var(--text-secondary); }
+.run-settings .muted { max-width: 62ch; padding-bottom: 8px; }
+select {
+  font: inherit; padding: 7px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+}
+
 label.check {
   display: flex; gap: 9px; align-items: flex-start; padding: 7px 9px;
   border-radius: 8px; cursor: pointer; font-size: 14px;

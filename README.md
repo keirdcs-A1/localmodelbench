@@ -2,8 +2,8 @@
 
 A local scoreboard for local models.
 
-It finds every model installed in your Ollama, runs each one through three
-benchmarks, and gives you a score per job, so you can work out which model
+It finds every model installed in your Ollama, runs each one through reusable
+benchmark suites, and gives you a score per job, so you can work out which model
 belongs in which seat instead of guessing from a vendor's benchmark table.
 
 It also tells you what each model actually costs you in disk space, which is
@@ -35,13 +35,13 @@ give a local model.
 
 ## What it measures
 
-| Battery | What it tests | How it is scored |
+| Built-in suite | What it tests | How it is scored |
 |---|---|---|
 | **tool-calling** | Picks the right tool, with the right arguments, in the right order, and leaves alone the ones it should not touch | Mechanically. No judgement. |
 | **coding** | Writes a working JavaScript function | The code is executed against unit tests. It passes or it does not. |
 | **general** | Reasoning, instruction following, grounding, and writing | Automatic checks where the instruction is mechanically checkable, plus your own blind scoring for the rest |
 
-Each battery has **easy / medium / hard** tiers, so you can see where a model
+Each suite has **easy / medium / hard** tiers, so you can see where a model
 falls over rather than reading one flat average.
 
 Each case can be run at four **reasoning efforts**: `default` (no thinking flag
@@ -69,6 +69,23 @@ have scored the answer, so you cannot favour the one you expected to win.
 There is deliberately **no single composite score** across batteries. The best
 model for writing code and the best model for driving your tools are different
 questions, and one number would hide that.
+
+## Fair comparisons
+
+The Run tab fixes the conditions that can otherwise make local comparisons
+misleading:
+
+- **Context size** defaults to 16k instead of silently loading a model's entire
+  native context window. The selected value is sent as Ollama's `num_ctx`.
+- **Temperature and seed** are fixed at 0.2 and 42.
+- **Models run sequentially.** One model stays resident for all of its cases,
+  then is explicitly unloaded before the next model starts.
+- **Repetitions** can be set from one to five when a one-off answer is too noisy.
+- **Timing is separated** into model load, prompt evaluation and generation.
+  Tokens per second uses Ollama's generation duration, not browser wall time.
+
+Keep the same context, effort, suites and repetition count when comparing two
+models. A 16k coding run and a 64k tool run answer different questions.
 
 ## The disk inventory
 
@@ -104,7 +121,11 @@ about fifteen lines and easy to adjust.
 - Ollama running locally
 
 Set `OLLAMA_HOST` if yours is not on `http://127.0.0.1:11434`. Set `PORT` to move
-the web UI off 4321.
+the web UI off 4321. Set `LOCALMODELBENCH_RESULTS_DIR` to keep saved runs and
+scores somewhere other than `results/`.
+
+`npm test` never touches your saved results or your Ollama: each test file gets a
+throwaway results folder and a stub Ollama.
 
 ## Making it yours
 
@@ -131,11 +152,38 @@ cp benchmarks/tool-calling.js benchmarks/tool-calling.local.js
 ```
 
 A `.local.js` file replaces the tracked one entirely, and all of them are
-gitignored. So you can put your actual colleagues, your actual street and your
-actual projects in there and a `git push` can never leak them. The Run tab shows
+gitignored. The Run tab shows
 a banner naming which parts are running from your own files, so it is never a
 surprise which data is in play. A broken local file logs a warning and falls back
 to the built-in version rather than taking the app down.
+
+For a larger private benchmark library, put any number of modules in the fully
+ignored `benchmarks/local/` directory. Each module exports one suite or an array:
+
+```js
+export const suite = {
+  id: "my-agent-coding",
+  label: "My agent: coding",
+  description: "Functions shaped like the code my agent actually uses",
+  kind: "coding",
+  cases: [
+    {
+      id: "dedupe-events",
+      tier: "medium",
+      prompt: "Write a JavaScript function `dedupeEvents(events)` that ...",
+      tests: [{ call: "dedupeEvents([])", expect: [] }],
+    },
+  ],
+};
+```
+
+Valid suite kinds are `tool-calling`, `coding` and `general`; they reuse the
+same mechanical runners as the built-ins. Suite IDs must be unique lower-case
+slugs. Restart the server after adding or changing a module.
+
+Run `npm run privacy-check` before publishing. It fails if the local suite
+directory or saved results have become tracked, or if their ignore rules are
+missing.
 
 If you change the fixture data, update the `answerContains` values in your local
 tool-calling cases to match.
@@ -183,8 +231,8 @@ Also available: `expectNoTools`, `forbidUnknownTools`, `answerRefuses`.
 }
 ```
 
-Check types: `maxSentences`, `maxWords`, `contains`, `notContains`, `notMatches`
-(regex), `custom`.
+Check types: `maxSentences`, `maxWords`, `contains`, `notContains`, `matches`,
+`notMatches`, `equals`, `validJson`, `jsonEquals`, and `custom`.
 
 ## Safety
 
@@ -206,7 +254,9 @@ inbox. That is deliberate: it makes runs reproducible and lets you test any mode
 without an agent running. Use it to shortlist. Confirm the winner against your
 real system before you commit to it.
 
-It is also small. Three batteries, 33 cases. It will tell you that one model
+The public defaults are intentionally small. Your ignored suite library can be
+as specific and extensive as the jobs you need to test. The built-ins will tell
+you that one model
 routes tools reliably and another invents them. It will not tell you which is
 better at a 200,000 token refactor.
 
@@ -237,8 +287,10 @@ lib/sandbox.js         runs model-written code against tests
 lib/runner.js          the run matrix and aggregation
 lib/inventory.js       blob-aware disk accounting
 lib/load.js            loads your .local.js overrides
+lib/suites.js          discovers built-in and ignored local suites
 lib/store.js           saves runs as JSON
 benchmarks/            the cases, one file per battery
+benchmarks/local/      your private suite library (gitignored)
 public/                the UI
 results/               your saved runs and scores (gitignored)
 ```

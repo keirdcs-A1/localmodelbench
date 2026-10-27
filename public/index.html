@@ -34,9 +34,24 @@
         tokens per second figures stop meaning anything.</p>
       <div class="grid">
         <fieldset><legend>Models</legend><div id="pick-models"><p class="empty">Loading…</p></div></fieldset>
-        <fieldset><legend>Batteries</legend><div id="pick-batteries"></div></fieldset>
+        <fieldset><legend>Suites</legend><div id="pick-batteries"></div></fieldset>
         <fieldset><legend>Difficulty tiers</legend><div id="pick-tiers"></div></fieldset>
         <fieldset><legend>Reasoning effort</legend><div id="pick-efforts"></div></fieldset>
+      </div>
+      <div class="run-settings">
+        <label><span>Context window</span><select id="num-ctx">
+          <option value="8192">8k tokens</option>
+          <option value="16384" selected>16k tokens</option>
+          <option value="32768">32k tokens</option>
+          <option value="65536">64k tokens</option>
+        </select></label>
+        <label><span>Repetitions</span><select id="repetitions">
+          <option value="1" selected>1 run</option>
+          <option value="2">2 runs</option>
+          <option value="3">3 runs</option>
+          <option value="5">5 runs</option>
+        </select></label>
+        <span class="muted">Models use temperature 0.2 and seed 42. Each model stays loaded for its cases, then unloads before the next model.</span>
       </div>
       <div class="row" style="margin-top:16px">
         <button class="primary" id="start">Run benchmark</button>
@@ -49,7 +64,7 @@
       <div class="progress"><div id="progress-bar" style="width:0%"></div></div>
       <p class="muted" id="progress-text"></p>
       <div class="tablewrap"><table><thead><tr>
-        <th>Model</th><th>Battery</th><th>Case</th><th>Effort</th><th>Score</th><th>Notes</th>
+        <th>Model</th><th>Suite</th><th>Case</th><th>Effort</th><th>Score</th><th>Notes</th>
       </tr></thead><tbody id="progress-rows"></tbody></table></div>
     </div>
   </section>
@@ -93,7 +108,7 @@
   <!-- ---------------- BENCHMARKS ---------------- -->
   <section id="tab-benchmarks" hidden>
     <div class="card">
-      <h2>The batteries</h2>
+      <h2>The suites</h2>
       <p class="hint">Tool calling and coding are scored mechanically: which tool with which arguments, and whether the
         code passes its unit tests. General intelligence mixes automatic checks with your own blind scoring.</p>
     </div>

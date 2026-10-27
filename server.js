@@ -14,8 +14,18 @@ import { randomUUID } from "node:crypto";
 
 import { ping, listModels, showModel } from "./lib/ollama.js";
 import { readInventory, annotate } from "./lib/inventory.js";
-import { buildPlan, executePlan, summarise, BATTERIES, TIERS, EFFORTS, USING_LOCAL } from "./lib/runner.js";
-import { saveRun, loadRun, listRuns, loadHumanScores, saveHumanScore } from "./lib/store.js";
+import {
+  buildPlan,
+  executePlan,
+  summarise,
+  BATTERIES,
+  SUITE_META,
+  LOCAL_SUITE_ERRORS,
+  TIERS,
+  EFFORTS,
+  USING_LOCAL,
+} from "./lib/runner.js";
+import { saveRun, loadRun, listRuns, loadHumanScores, saveHumanScore, reconcileStaleRuns } from "./lib/store.js";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, "public");
@@ -128,7 +138,15 @@ const server = createServer(async (req, res) => {
 
   try {
     if (route === "/api/health") {
-      return json(res, 200, { ...(await ping()), batteries: Object.keys(BATTERIES), tiers: TIERS, efforts: EFFORTS, usingLocal: USING_LOCAL });
+      return json(res, 200, {
+        ...(await ping()),
+        batteries: Object.keys(BATTERIES),
+        suites: SUITE_META,
+        tiers: TIERS,
+        efforts: EFFORTS,
+        usingLocal: USING_LOCAL,
+        localSuiteErrors: LOCAL_SUITE_ERRORS,
+      });
     }
 
     if (route === "/api/models") {
@@ -159,14 +177,24 @@ const server = createServer(async (req, res) => {
     if (route === "/api/run" && req.method === "POST") {
       if (current && current.run.status === "running") return json(res, 409, { error: "a run is already in progress" });
       const body = await readBody(req);
+      const repetitions = Number(body.repetitions ?? 1);
+      const numCtx = Number(body.numCtx ?? 16384);
       const config = {
         models: (body.models ?? []).filter(Boolean),
         batteries: (body.batteries ?? []).filter((b) => BATTERIES[b]),
         tiers: (body.tiers ?? []).filter((t) => TIERS.includes(t)),
         efforts: (body.efforts ?? []).filter((e) => EFFORTS.includes(e)),
+        repetitions,
+        numCtx,
       };
       if (!config.models.length || !config.batteries.length || !config.tiers.length || !config.efforts.length) {
         return json(res, 400, { error: "pick at least one model, battery, tier and effort" });
+      }
+      if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 5) {
+        return json(res, 400, { error: "repetitions must be an integer from 1 to 5" });
+      }
+      if (!Number.isInteger(numCtx) || numCtx < 2048 || numCtx > 262144) {
+        return json(res, 400, { error: "context size must be between 2,048 and 262,144 tokens" });
       }
       const run = await startRun(config);
       return json(res, 200, { id: run.id, total: run.total });
@@ -182,7 +210,17 @@ const server = createServer(async (req, res) => {
         done: run.done,
         total: run.total,
         currentStep: current.currentStep,
-        lastResults: run.results.slice(-6).map((r) => ({ model: r.model, battery: r.battery, caseId: r.caseId, effort: r.effort, score: r.score, gateFailed: Boolean(r.gateFailed), error: r.error ?? null })),
+        lastResults: run.results.slice(-6).map((r) => ({
+          model: r.model,
+          battery: r.battery,
+          caseId: r.caseId,
+          effort: r.effort,
+          repeat: r.repeat ?? 1,
+          repetitions: r.repetitions ?? 1,
+          score: r.score,
+          gateFailed: Boolean(r.gateFailed),
+          error: r.error ?? null,
+        })),
       });
     }
 
@@ -191,14 +229,14 @@ const server = createServer(async (req, res) => {
       return json(res, 200, { cancelled: true });
     }
 
-    if (route === "/api/runs") return json(res, 200, await listRuns());
+    if (route === "/api/runs") return json(res, 200, await listRuns({ activeRunId: current?.run?.id }));
 
     if (route === "/api/run/detail") {
       const id = url.searchParams.get("id");
-      const run = id ? await loadRun(id) : current?.run ?? null;
+      const run = id ? await loadRun(id, { activeRunId: current?.run?.id }) : current?.run ?? null;
       if (!run) return json(res, 404, { error: "run not found" });
       const humanScores = await loadHumanScores();
-      return json(res, 200, { run, summary: summarise(run.results, humanScores), humanScores });
+      return json(res, 200, { run, summary: summarise(run.results || [], humanScores), humanScores });
     }
 
     if (route === "/api/score" && req.method === "POST") {
@@ -216,6 +254,8 @@ const server = createServer(async (req, res) => {
     return json(res, 500, { error: String(error.message ?? error) });
   }
 });
+
+await reconcileStaleRuns();
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`\n  ModelBench running at http://127.0.0.1:${PORT}`);

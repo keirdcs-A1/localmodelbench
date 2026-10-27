@@ -9,3 +9,10 @@ node_modules/
 # Your own fixtures and cases. Never pushed.
 lib/fixtures.local.js
 benchmarks/*.local.js
+benchmarks/local/
+
+# Scratch notes to self. Never pushed.
+TODO.local.md
+
+# Agent orchestration scratch notes. Never pushed.
+.agents/

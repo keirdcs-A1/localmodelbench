@@ -22,6 +22,14 @@ const bytes = (n) => {
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
 };
 const pct = (v) => (typeof v === "number" && Number.isFinite(v) ? `${Math.round(v * 100)}%` : "—");
+const seconds = (ms) => (typeof ms === "number" && Number.isFinite(ms) ? `${(ms / 1000).toFixed(ms >= 10000 ? 1 : 2)}s` : "—");
+const resultKey = (r) => `${r.model}|${r.battery}|${r.caseId}|${r.effort}|${r.repeat ?? 1}`;
+const humanScore = (scores, r) => {
+  const current = scores[resultKey(r)];
+  if (typeof current === "number") return current;
+  const legacy = scores[`${r.model}|${r.battery}|${r.caseId}|${r.effort}`];
+  return typeof legacy === "number" ? legacy : undefined;
+};
 
 /** Score meter: one hue, magnitude, rounded data-end anchored left. */
 function meter(value) {
@@ -37,6 +45,7 @@ const state = {
   models: [],
   benchmarks: {},
   meta: { batteries: [], tiers: [], efforts: [] },
+  suiteMeta: {},
   poll: null,
   currentRunId: null,
   detail: null,
@@ -87,16 +96,18 @@ function updateEstimate() {
   const models = picked("models").length;
   const tiers = picked("tiers");
   const efforts = picked("efforts").length;
+  const repetitions = Number($("#repetitions").value || 1);
   let cases = 0;
   for (const battery of picked("batteries")) {
     cases += (state.benchmarks[battery] ?? []).filter((c) => tiers.includes(c.tier)).length;
   }
-  const steps = models * cases * efforts;
+  const steps = models * cases * efforts * repetitions;
   $("#estimate").textContent = steps
     ? `${steps} model calls. Reckon on 10 to 60 seconds each depending on the model, so allow ${Math.round(steps * 20 / 60)} to ${Math.round(steps * 45 / 60)} minutes.`
     : "Pick at least one of each.";
   $("#start").disabled = steps === 0;
 }
+$("#repetitions").addEventListener("change", updateEstimate);
 
 async function loadModels() {
   const data = await api("/api/models");
@@ -130,6 +141,7 @@ async function loadBenchmarks() {
   state.benchmarks = await api("/api/benchmarks");
   const health = await api("/api/health");
   state.meta = { batteries: health.batteries, tiers: health.tiers, efforts: health.efforts };
+  state.suiteMeta = Object.fromEntries((health.suites ?? []).map((suite) => [suite.id, suite]));
   state.usingLocal = health.usingLocal ?? {};
   const localParts = Object.entries(state.usingLocal).filter(([, on]) => on).map(([name]) => name);
   const banner = $("#local-banner");
@@ -138,14 +150,19 @@ async function loadBenchmarks() {
   } else {
     banner.replaceChildren();
   }
+  for (const problem of health.localSuiteErrors ?? []) {
+    banner.append(el("div", { className: "warnbox", textContent: `Could not load ${problem.file}: ${problem.error}` }));
+  }
 
   const bBox = $("#pick-batteries");
   bBox.replaceChildren();
   for (const battery of state.meta.batteries) {
     const cases = state.benchmarks[battery] ?? [];
     const human = cases.filter((c) => c.humanScored).length;
-    bBox.append(checkbox("batteries", battery, battery,
-      `${cases.length} cases${human ? `, ${human} you score` : ", scored mechanically"}`, true));
+    const suite = state.suiteMeta[battery] ?? {};
+    const scoring = human ? `${human} you score` : "scored mechanically";
+    bBox.append(checkbox("batteries", battery, suite.label ?? battery,
+      `${cases.length} cases · ${suite.description || scoring}${suite.description ? ` · ${scoring}` : ""}`, true));
   }
   const tBox = $("#pick-tiers");
   tBox.replaceChildren();
@@ -161,7 +178,14 @@ async function loadBenchmarks() {
 }
 
 $("#start").addEventListener("click", async () => {
-  const config = { models: picked("models"), batteries: picked("batteries"), tiers: picked("tiers"), efforts: picked("efforts") };
+  const config = {
+    models: picked("models"),
+    batteries: picked("batteries"),
+    tiers: picked("tiers"),
+    efforts: picked("efforts"),
+    numCtx: Number($("#num-ctx").value),
+    repetitions: Number($("#repetitions").value),
+  };
   try {
     const run = await api("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(config) });
     state.currentRunId = run.id;
@@ -189,7 +213,7 @@ async function pollStatus() {
     $("#progress-bar").style.width = `${percent}%`;
     const step = status.currentStep;
     $("#progress-text").textContent = status.status === "running"
-      ? `${status.done} of ${status.total} · currently ${step ? `${step.model} · ${step.battery} · ${step.caseId} · ${step.effort}` : "finishing"}`
+      ? `${status.done} of ${status.total} · currently ${step ? `${step.model} · ${state.suiteMeta[step.battery]?.label ?? step.battery} · ${step.caseId} · ${step.effort}${step.repetitions > 1 ? ` · repeat ${step.repeat}/${step.repetitions}` : ""}` : "finishing"}`
       : `${status.status} · ${status.done} of ${status.total} completed`;
 
     const rows = $("#progress-rows");
@@ -197,9 +221,9 @@ async function pollStatus() {
     for (const r of [...(status.lastResults ?? [])].reverse()) {
       rows.append(el("tr", {},
         el("td", { textContent: r.model }),
-        el("td", { textContent: r.battery }),
+        el("td", { textContent: state.suiteMeta[r.battery]?.label ?? r.battery }),
         el("td", { textContent: r.caseId }),
-        el("td", { textContent: r.effort }),
+        el("td", { textContent: `${r.effort}${r.repetitions > 1 ? ` · ${r.repeat}/${r.repetitions}` : ""}` }),
         el("td", {}, meter(r.score)),
         el("td", {}, r.gateFailed ? el("span", { className: "pill critical", textContent: "✕ gate failed" })
           : r.error ? el("span", { className: "pill warning", textContent: `⚠ ${r.error.slice(0, 60)}` })
@@ -253,6 +277,10 @@ async function renderScoreboard() {
   if (!data) return;
   const { summary, run } = data;
 
+  body.append(el("div", { className: "card" },
+    el("h2", { textContent: "Run conditions" }),
+    el("p", { className: "hint", textContent: `${(run.config.numCtx ?? 16384).toLocaleString("en-GB")} token context · ${run.config.repetitions ?? 1} repetition${(run.config.repetitions ?? 1) === 1 ? "" : "s"} · temperature 0.2 · seed 42 · sequential model loading` })));
+
   const gated = summary.filter((s) => s.gateFailures.length);
   if (gated.length) {
     const card = el("div", { className: "card" },
@@ -267,7 +295,7 @@ async function renderScoreboard() {
     body.append(card);
   }
 
-  for (const battery of Object.keys(state.benchmarks)) {
+  for (const battery of run.config.batteries ?? Object.keys(state.benchmarks)) {
     const rows = summary.filter((s) => s.byBattery[battery]);
     if (!rows.length) continue;
     const tiers = run.config.tiers;
@@ -302,9 +330,10 @@ async function renderScoreboard() {
       tbody.append(tr);
     }
 
+    const suite = state.suiteMeta[battery] ?? {};
     const card = el("div", { className: "card" },
-      el("h2", { textContent: battery }),
-      el("p", { className: "hint", textContent: battery === "general"
+      el("h2", { textContent: suite.label ?? battery }),
+      el("p", { className: "hint", textContent: suite.kind === "general"
         ? "Blends the automatic checks with your blind scores. Cases you have not scored yet count on the automatic half only."
         : "Scored mechanically. No judgement involved." }),
       el("div", { className: "tablewrap" }, el("table", {}, el("thead", {}, head), tbody)));
@@ -327,9 +356,8 @@ async function renderScoreboard() {
   // Per-case detail, for when a number looks wrong and you want to see why.
   const caseCard = el("div", { className: "card" }, el("h2", { textContent: "Every case" }));
   const caseBody = el("tbody");
-  const humanKey = (r) => `${r.model}|${r.battery}|${r.caseId}|${r.effort}`;
   for (const r of run.results) {
-    const human = data.humanScores[humanKey(r)];
+    const human = humanScore(data.humanScores, r);
     const shown = typeof human === "number"
       ? (typeof r.score === "number" ? (r.score + human) / 2 : human)
       : r.score;
@@ -342,16 +370,19 @@ async function renderScoreboard() {
     else if (r.needsHumanScore) notes.push("awaiting your score");
     caseBody.append(el("tr", {},
       el("td", { textContent: r.model }),
+      el("td", { textContent: state.suiteMeta[r.battery]?.label ?? r.battery }),
       el("td", { textContent: r.caseId }),
-      el("td", { textContent: r.effort }),
+      el("td", { textContent: `${r.effort}${(r.repetitions ?? 1) > 1 ? ` · ${r.repeat}/${r.repetitions}` : ""}` }),
       el("td", {}, meter(shown)),
       el("td", { className: "num", textContent: r.tokensPerSecond ? r.tokensPerSecond.toFixed(1) : "—" }),
+      el("td", { className: "num", textContent: seconds(r.loadMs) }),
+      el("td", { className: "num", textContent: seconds(r.totalMs) }),
       el("td", { className: "num", textContent: r.completionTokens ?? "—" }),
       el("td", { textContent: notes.filter(Boolean).join(" · ").slice(0, 200) })));
   }
   caseCard.append(el("div", { className: "tablewrap" }, el("table", {},
-    el("thead", {}, el("tr", {}, ...["Model", "Case", "Effort", "Score", "tok/s", "Out tokens", "What went wrong"].map((h, i) =>
-      el("th", { className: i === 4 || i === 5 ? "num" : "", textContent: h })))), caseBody)));
+    el("thead", {}, el("tr", {}, ...["Model", "Suite", "Case", "Effort", "Score", "tok/s", "Load", "API total", "Out tokens", "What went wrong"].map((h, i) =>
+      el("th", { className: [5, 6, 7, 8].includes(i) ? "num" : "", textContent: h })))), caseBody)));
   body.append(caseCard);
 }
 
@@ -363,19 +394,19 @@ async function renderScoring() {
   if (!data) { body.append(el("p", { className: "empty", textContent: "Run something first." })); return; }
 
   const pending = data.run.results.filter((r) => r.needsHumanScore);
-  const key = (r) => `${r.model}|${r.battery}|${r.caseId}|${r.effort}`;
-  const unscored = pending.filter((r) => typeof data.humanScores[key(r)] !== "number");
+  const key = resultKey;
+  const unscored = pending.filter((r) => typeof humanScore(data.humanScores, r) !== "number");
   $("#score-progress").textContent = `${pending.length - unscored.length} of ${pending.length} scored`;
 
   if (!pending.length) { body.append(el("p", { className: "empty", textContent: "This run has nothing needing your judgement." })); return; }
 
   // Shuffled so consecutive answers are not all from the same model.
-  const queue = [...unscored, ...pending.filter((r) => typeof data.humanScores[key(r)] === "number")];
+  const queue = [...unscored, ...pending.filter((r) => typeof humanScore(data.humanScores, r) === "number")];
   for (const r of queue.slice(0, 40)) {
-    const already = data.humanScores[key(r)];
+    const already = humanScore(data.humanScores, r);
     const revealed = typeof already === "number";
     const card = el("div", { className: "card" });
-    card.append(el("p", { className: "muted", textContent: `${r.caseId} · ${r.tier} · ${r.category ?? ""} · effort: ${r.effort}` }));
+    card.append(el("p", { className: "muted", textContent: `${state.suiteMeta[r.battery]?.label ?? r.battery} · ${r.caseId} · ${r.tier} · ${r.category ?? ""} · effort: ${r.effort}${(r.repetitions ?? 1) > 1 ? ` · repeat ${r.repeat}/${r.repetitions}` : ""}` }));
     card.append(el("h2", { textContent: r.prompt }));
 
     if (r.checks?.length) {
@@ -408,7 +439,7 @@ async function renderScoring() {
         name.className = "pill";
         name.textContent = r.model;
         data.humanScores[key(r)] = value;
-        $("#score-progress").textContent = `${pending.filter((x) => typeof data.humanScores[key(x)] === "number").length} of ${pending.length} scored`;
+        $("#score-progress").textContent = `${pending.filter((x) => typeof humanScore(data.humanScores, x) === "number").length} of ${pending.length} scored`;
       });
       buttons.append(button);
     }
@@ -468,7 +499,10 @@ function renderBenchmarks() {
         el("td", { textContent: c.prompt }),
         el("td", {}, c.humanScored ? el("span", { className: "pill warning", textContent: "⚠ you score" }) : el("span", { className: "pill good", textContent: "✓ automatic" }))));
     }
-    body.append(el("div", { className: "card" }, el("h2", { textContent: `${battery} · ${cases.length} cases` }),
+    const suite = state.suiteMeta[battery] ?? {};
+    body.append(el("div", { className: "card" },
+      el("h2", { textContent: `${suite.label ?? battery} · ${cases.length} cases` }),
+      suite.description ? el("p", { className: "hint", textContent: suite.description }) : null,
       el("div", { className: "tablewrap" }, el("table", {},
         el("thead", {}, el("tr", {}, ...["Tier", "Tests", "Prompt", "Scoring"].map((h) => el("th", { textContent: h })))), tbody))));
   }

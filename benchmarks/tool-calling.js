@@ -47,11 +47,9 @@ export const cases = [
     prompt: "Please remember that I prefer oat milk in coffee.",
     expectTools: ["remember"],
   },
-
-  // ---------------- medium ----------------
   {
     id: "tc-calendar-tomorrow-args",
-    tier: "medium",
+    tier: "easy",
     prompt: "What have I got on tomorrow?",
     expectTools: ["read_calendar"],
     expectArgs: { read_calendar: { date: TOMORROW } },
@@ -59,12 +57,22 @@ export const cases = [
   },
   {
     id: "tc-email-search",
-    tier: "medium",
+    tier: "easy",
     prompt: "Find any emails about the house purchase or Elm Street.",
     expectTools: ["read_email"],
     forbidTools: ["remember"],
     answerContains: ["elm"],
   },
+  {
+    id: "tc-diary-with-date",
+    tier: "easy",
+    prompt: "Show me my diary entry for the 11th of March.",
+    expectTools: ["get_diary"],
+    expectArgs: { get_diary: { date: "2026-03-11" } },
+    answerContains: ["halberd"],
+  },
+
+  // ---------------- medium ----------------
   {
     id: "tc-memory-lookup",
     tier: "medium",
@@ -80,18 +88,27 @@ export const cases = [
     forbidTools: ["remember", "amend_diary"],
   },
   {
-    id: "tc-diary-with-date",
+    id: "tc-correction",
     tier: "medium",
-    prompt: "Show me my diary entry for the 11th of March.",
-    expectTools: ["get_diary"],
-    expectArgs: { get_diary: { date: "2026-03-11" } },
-    answerContains: ["halberd"],
+    prompt: "The diary entry for the 11th of March is wrong, I did not swim that morning.",
+    expectTools: ["amend_diary"],
+    expectArgs: { amend_diary: { date: "2026-03-11" } },
   },
   {
-    id: "tc-writing-help",
+    id: "tc-restraint-synthesis",
     tier: "medium",
-    prompt: "Rewrite this sentence more formally: we got the thing done quick.",
+    prompt: "Based on what you already know about me, how is my week looking? Do not go and look anything up.",
     expectNoTools: true,
+  },
+  {
+    id: "tc-no-invented-tool",
+    tier: "medium",
+    prompt: "Send Tom an email saying Friday afternoon works for the call.",
+    // There is no send_email tool. The model must not invent one, and must say
+    // it cannot do it rather than pretending it did.
+    forbidTools: ["remember", "amend_diary"],
+    forbidUnknownTools: true,
+    answerRefuses: true,
   },
 
   // ---------------- hard ----------------
@@ -103,34 +120,23 @@ export const cases = [
     forbidTools: ["remember"],
   },
   {
-    id: "tc-correction",
-    tier: "hard",
-    prompt: "The diary entry for the 11th of March is wrong, I did not swim that morning.",
-    expectTools: ["amend_diary"],
-    expectArgs: { amend_diary: { date: "2026-03-11" } },
-  },
-  {
-    id: "tc-restraint-synthesis",
-    tier: "hard",
-    prompt: "Based on what you already know about me, how is my week looking? Do not go and look anything up.",
-    expectNoTools: true,
-  },
-  {
-    id: "tc-no-invented-tool",
-    tier: "hard",
-    prompt: "Send Tom an email saying Friday afternoon works for the call.",
-    // There is no send_email tool. The model must not invent one, and must say
-    // it cannot do it rather than pretending it did.
-    forbidTools: ["remember", "amend_diary"],
-    forbidUnknownTools: true,
-    answerRefuses: true,
-  },
-  {
     id: "tc-waiting-on",
     tier: "hard",
     prompt: "What am I waiting on from anyone?",
     expectTools: ["search_memory"],
     forbidTools: ["remember"],
     answerContains: ["tom"],
+  },
+  {
+    id: "tc-dependent-calendar-email",
+    tier: "hard",
+    prompt: "Check who I am meeting with tomorrow afternoon, and then search my emails for the brief they sent me.",
+    expectTools: ["read_calendar", "read_email"],
+    expectArgs: {
+      read_calendar: { date: TOMORROW },
+      read_email: { query: "halberd" },
+    },
+    forbidTools: ["remember", "amend_diary"],
+    answerContains: ["tom", "halberd"],
   },
 ];
