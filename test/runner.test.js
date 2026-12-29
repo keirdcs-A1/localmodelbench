@@ -1,8 +1,9 @@
-import "./helpers/isolate.js";
+import { queueChatReply, setChatDelay } from "./helpers/isolate.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { buildPlan, summarise, SUITES, TIERS, EFFORTS } from "../lib/runner.js";
+import { chat } from "../lib/ollama.js";
+import { executePlan, buildPlan, summarise, SUITES, TIERS, EFFORTS } from "../lib/runner.js";
 
 /* ------------------------- original test ------------------------- */
 
@@ -386,4 +387,101 @@ test("summarise: collects gate failures and error counts", () => {
   assert.equal(summary.gateFailures[0].repeat, 1);
   assert.deepEqual(summary.gateFailures[0].gates, ["called forbidden tool: remember"]);
   assert.equal(summary.errors, 1);
+});
+
+test("chat uses its own deadline for delayed headers and keeps the full response", async (t) => {
+  t.mock.method(globalThis, "fetch", () => assert.fail("fetch imposes a separate header timeout"));
+  setChatDelay(60);
+  t.after(() => setChatDelay(150));
+  const input = { model: "stub", messages: [] };
+  await assert.rejects(chat({ ...input, timeoutMs: 10 }), { name: "AbortError" });
+  assert.equal((await chat({ ...input, timeoutMs: 2000 })).content, "stub");
+
+  const call = { name: "read_email", arguments: { query: "brief" } };
+  queueChatReply({
+    message: { content: "résumé", thinking: "checking", tool_calls: [{ function: call }] },
+    eval_count: 12, eval_duration: 500000000, total_duration: 700000000, done_reason: "stop",
+  });
+  const result = await chat(input);
+  assert.equal(result.content, "résumé");
+  assert.equal(result.thinking, "checking");
+  assert.deepEqual(result.toolCalls, [call]);
+  assert.equal(result.totalMs, 700);
+  assert.equal(result.tokensPerSecond, 24);
+  assert.equal(result.doneReason, "stop");
+});
+
+test("executePlan separates failures and truncated reasoning from usable answers", async () => {
+  const [step] = buildPlan({
+    models: ["stub"], batteries: ["general"], tiers: TIERS, efforts: ["default"],
+  });
+  queueChatReply({ error: "stub unavailable" }, 503);
+  queueChatReply({ done_reason: "length", message: { content: "<think>still thinking" } });
+  queueChatReply({ done_reason: "length", message: { content: "partial answer" } });
+  const [failed, empty, partial] = await executePlan([step, step, step]);
+  assert.equal(failed.failed, true);
+  assert.match(failed.error, /503/);
+  for (const row of [failed, empty]) {
+    assert.equal(row.unanswered, true);
+    assert.equal(row.score, null);
+    assert.equal(row.needsHumanScore, false);
+  }
+  assert.equal(partial.unanswered, false);
+  assert.equal(partial.reply, "partial answer");
+});
+
+test("summarise excludes unanswered attempts from every average and human scoring", () => {
+  const row = {
+    model: "stub", battery: "general", tier: "easy", effort: "default", category: "writing",
+    score: 0, tokensPerSecond: 99, wallMs: 99, loadMs: 99, totalMs: 99, completionTokens: 99,
+    needsHumanScore: true,
+  };
+  const [summary] = summarise([
+    { ...row, caseId: "failed", failed: true },
+    { ...row, caseId: "blank", doneReason: "length", reply: "  " },
+    { ...row, caseId: "missing", unanswered: true },
+    { ...row, caseId: "good", score: 1, tokensPerSecond: 2, wallMs: 3, loadMs: 4, totalMs: 5, completionTokens: 6 },
+    { ...row, battery: "coding", caseId: "empty", doneReason: "length", reply: "Here is" },
+  ], { "stub|general|blank|default": 0 });
+  const suite = summary.byBattery.general;
+  assert.equal(suite.cases, 4);
+  assert.equal(suite.unanswered, 3);
+  assert.equal(suite.pendingHumanScores, 1);
+  assert.equal(suite.score, 1);
+  assert.equal(suite.byTier.easy, 1);
+  assert.equal(suite.byCategory.writing, 1);
+  assert.deepEqual(suite.byEffort.default, {
+    score: 1, tokensPerSecond: 2, medianMs: 3, loadMs: 4, totalMs: 5, completionTokens: 6,
+  });
+  assert.equal(summary.tokensPerSecond, 2);
+  assert.equal(summary.loadMs, 4);
+  assert.equal(summary.byBattery.coding.score, null);
+  assert.equal(summary.byBattery.coding.unanswered, 1);
+});
+
+test("a length-limited tool call and a genuine wrong answer still count", () => {
+  const row = { model: "stub", battery: "tool-calling", reply: "", doneReason: "length" };
+  const [summary] = summarise([
+    { ...row, toolsCalled: ["read_calendar"], score: 1 },
+    { ...row, reply: "wrong", score: 0 },
+    { ...row, toolsCalled: [], score: 1 },
+  ]);
+  assert.equal(summary.byBattery["tool-calling"].unanswered, 1);
+  assert.equal(summary.byBattery["tool-calling"].score, 0.5);
+});
+
+test("length stops without code or tool calls cannot earn points for restraint", async () => {
+  const plan = ["coding", "tool-calling"].map((battery) => buildPlan({
+    models: ["stub"], batteries: [battery], tiers: TIERS, efforts: ["default"],
+  })[0]);
+  for (let i = 0; i < plan.length; i++) {
+    queueChatReply({ done_reason: "length", message: { content: "  ", thinking: "unfinished" } });
+  }
+  const results = await executePlan(plan);
+  assert.equal(results.length, 2);
+  for (const result of results) {
+    assert.equal(result.doneReason, "length");
+    assert.equal(result.unanswered, true);
+    assert.equal(result.score, null);
+  }
 });

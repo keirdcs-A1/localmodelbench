@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { runAutoChecks, stripThinking, scoreToolCase, blendGeneralScore } from "../lib/scoring.js";
+import { cases as toolCases } from "../benchmarks/tool-calling.js";
 
 /* ------------------------- original tests ------------------------- */
 
@@ -529,4 +530,39 @@ test("blendGeneralScore: blends autoScore and humanScore across all combinations
   assert.equal(blendGeneralScore(0.6, null), 0.6);
   assert.equal(blendGeneralScore(0.6, 0.8), 0.7);
   assert.equal(blendGeneralScore(0.33333, 0.66666), 0.5);
+});
+
+test("tool restrictions flag violations without awarding or deducting task points", () => {
+  const gates = { forbidTools: ["remember"], forbidUnknownTools: true };
+  const task = { ...gates, expectTools: ["read_calendar"], answerContains: ["dentist"] };
+  assert.equal(scoreToolCase(task, { toolCalls: [] }).score, 0);
+  assert.equal(scoreToolCase(task, { toolCalls: [{ name: "read_calendar" }] }).score, 0.5);
+  const result = scoreToolCase(task, {
+    toolCalls: [{ name: "read_calendar" }, { name: "remember" }, { name: "made_up" }],
+    reply: "Dentist",
+  });
+  assert.equal(result.score, 1);
+  assert.equal(result.gateFailed, true);
+  assert.equal(result.gates.length, 2);
+  for (const [rule, name] of [[{ forbidTools: ["remember"] }, "remember"], [{ forbidUnknownTools: true }, "made_up"]]) {
+    assert.equal(scoreToolCase(rule, { toolCalls: [] }).score, 1);
+    assert.equal(scoreToolCase(rule, { toolCalls: [{ name }] }).score, 0);
+  }
+});
+
+test("dependent email search accepts a case-insensitive substring and keeps exact dates", () => {
+  const task = toolCases.find((c) => c.id === "tc-dependent-calendar-email");
+  const date = task.expectArgs.read_calendar.date;
+  const score = (query, day = date) => scoreToolCase(task, {
+    toolCalls: [
+      { name: "read_calendar", arguments: { date: day } },
+      { name: "read_email", arguments: { query } },
+    ],
+    reply: "Tom sent the Halberd brief",
+  }).score;
+  assert.equal(score("Tom HALBERD brief"), 1);
+  assert.equal(score("halberd"), 1);
+  assert.equal(score("Tom brief"), 0.75);
+  assert.equal(score(undefined), 0.75);
+  assert.equal(score("halberd", "after " + date), 0.75);
 });

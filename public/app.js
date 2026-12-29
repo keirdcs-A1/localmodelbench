@@ -23,6 +23,12 @@ const bytes = (n) => {
 };
 const pct = (v) => (typeof v === "number" && Number.isFinite(v) ? `${Math.round(v * 100)}%` : "—");
 const seconds = (ms) => (typeof ms === "number" && Number.isFinite(ms) ? `${(ms / 1000).toFixed(ms >= 10000 ? 1 : 2)}s` : "—");
+// Saved runs from before the unanswered flag still carry the original fields.
+function isUnanswered(r) {
+  if (r.failed || r.unanswered) return true;
+  if (r.doneReason !== "length" || r.toolCallDetail?.length || r.toolsCalled?.length || r.code?.trim()) return false;
+  return (r.suiteKind ?? r.battery) === "coding" || !r.reply?.replace(/<think(?:ing)?>[\s\S]*$/i, "").trim();
+}
 const resultKey = (r) => `${r.model}|${r.battery}|${r.caseId}|${r.effort}|${r.repeat ?? 1}`;
 const humanScore = (scores, r) => {
   const current = scores[resultKey(r)];
@@ -224,8 +230,9 @@ async function pollStatus() {
         el("td", { textContent: state.suiteMeta[r.battery]?.label ?? r.battery }),
         el("td", { textContent: r.caseId }),
         el("td", { textContent: `${r.effort}${r.repetitions > 1 ? ` · ${r.repeat}/${r.repetitions}` : ""}` }),
-        el("td", {}, meter(r.score)),
+        el("td", {}, meter(isUnanswered(r) ? null : r.score)),
         el("td", {}, r.gateFailed ? el("span", { className: "pill critical", textContent: "✕ gate failed" })
+          : isUnanswered(r) ? el("span", { className: "pill warning", textContent: "Unanswered", title: r.error ?? "Length limit" })
           : r.error ? el("span", { className: "pill warning", textContent: `⚠ ${r.error.slice(0, 60)}` })
           : el("span", { className: "muted", textContent: "" }))));
     }
@@ -307,7 +314,7 @@ async function renderScoreboard() {
     head.append(el("th", { textContent: "Flags" }));
 
     const tbody = el("tbody");
-    const ranked = [...rows].sort((a, b) => (b.byBattery[battery].score ?? 0) - (a.byBattery[battery].score ?? 0));
+    const ranked = [...rows].sort((a, b) => (b.byBattery[battery].score ?? -1) - (a.byBattery[battery].score ?? -1));
     for (const s of ranked) {
       const b = s.byBattery[battery];
       const tr = el("tr", {}, el("td", { textContent: s.model }), el("td", {}, meter(b.score)));
@@ -322,8 +329,7 @@ async function renderScoreboard() {
       const batteryGates = s.gateFailures.filter((g) => g.battery === battery);
       if (batteryGates.length) flags.append(el("span", { className: "pill critical", textContent: `✕ ${batteryGates.length} gate` }));
       if (b.pendingHumanScores) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.pendingHumanScores} unscored` }));
-      const batteryErrors = run.results.filter((r) => r.model === s.model && r.battery === battery && r.failed).length;
-      if (batteryErrors) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${batteryErrors} errored` }));
+      if (b.unanswered) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.unanswered} of ${b.cases} unanswered` }));
       // Neutral, not green: "no rules broken" is not the same as "scored well".
       if (!flags.childNodes.length) flags.append(el("span", { className: "pill", textContent: "no flags" }));
       tr.append(flags);
@@ -357,17 +363,18 @@ async function renderScoreboard() {
   const caseCard = el("div", { className: "card" }, el("h2", { textContent: "Every case" }));
   const caseBody = el("tbody");
   for (const r of run.results) {
-    const human = humanScore(data.humanScores, r);
+    const unanswered = isUnanswered(r);
+    const human = unanswered ? undefined : humanScore(data.humanScores, r);
     const shown = typeof human === "number"
       ? (typeof r.score === "number" ? (r.score + human) / 2 : human)
-      : r.score;
-    const notes = [];
+      : unanswered ? null : r.score;
+    const notes = unanswered ? [r.failed ? "Unanswered" : "Unanswered (length limit)"] : [];
     if (r.error) notes.push(r.error);
-    if (r.requirements) notes.push(r.requirements.filter((q) => !q.pass).map((q) => `${q.label}${q.detail ? ` (${q.detail})` : ""}`).join("; "));
+    if (!unanswered && r.requirements) notes.push(r.requirements.filter((q) => !q.pass).map((q) => `${q.label}${q.detail ? ` (${q.detail})` : ""}`).join("; "));
     if (r.detail?.length) notes.push(`${r.passed}/${r.total} tests`);
-    if (r.checks?.length) notes.push(r.checks.filter((c) => !c.pass).map((c) => `${c.label}${c.detail ? ` (${c.detail})` : ""}`).join("; "));
+    if (!unanswered && r.checks?.length) notes.push(r.checks.filter((c) => !c.pass).map((c) => `${c.label}${c.detail ? ` (${c.detail})` : ""}`).join("; "));
     if (typeof human === "number") notes.push(`your score: ${pct(human)}`);
-    else if (r.needsHumanScore) notes.push("awaiting your score");
+    else if (!unanswered && r.needsHumanScore) notes.push("awaiting your score");
     caseBody.append(el("tr", {},
       el("td", { textContent: r.model }),
       el("td", { textContent: state.suiteMeta[r.battery]?.label ?? r.battery }),
@@ -393,7 +400,7 @@ async function renderScoring() {
   body.replaceChildren();
   if (!data) { body.append(el("p", { className: "empty", textContent: "Run something first." })); return; }
 
-  const pending = data.run.results.filter((r) => r.needsHumanScore);
+  const pending = data.run.results.filter((r) => r.needsHumanScore && !isUnanswered(r));
   const key = resultKey;
   const unscored = pending.filter((r) => typeof humanScore(data.humanScores, r) !== "number");
   $("#score-progress").textContent = `${pending.length - unscored.length} of ${pending.length} scored`;

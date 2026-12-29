@@ -134,7 +134,7 @@ export const cases = [
     expectTools: ["read_calendar", "read_email"],
     expectArgs: {
       read_calendar: { date: TOMORROW },
-      read_email: { query: "halberd" },
+      read_email: { query: { contains: "halberd" } },
     },
     forbidTools: ["remember", "amend_diary"],
     answerContains: ["tom", "halberd"],
