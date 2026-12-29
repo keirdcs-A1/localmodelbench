@@ -18,6 +18,10 @@ import {
   buildPlan,
   executePlan,
   summarise,
+  finalScore,
+  assessorAgreement,
+  reloadSuites,
+  SUITES,
   BATTERIES,
   SUITE_META,
   LOCAL_SUITE_ERRORS,
@@ -25,6 +29,9 @@ import {
   EFFORTS,
   USING_LOCAL,
 } from "./lib/runner.js";
+import { saveJsonSuite, deleteJsonSuite } from "./lib/suites.js";
+import { judge, releaseAssessor, summariseMarks } from "./lib/assessor.js";
+import { buildReport } from "./lib/report.js";
 import { saveRun, loadRun, listRuns, loadHumanScores, saveHumanScore, reconcileStaleRuns } from "./lib/store.js";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -38,6 +45,68 @@ const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; cha
 
 /** Live run state. One run at a time: models must not compete for memory. */
 let current = null;
+/** The marking job, if one has been started. */
+let marking = null;
+
+const LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
+
+/**
+ * The server only listens on this computer, but any web page you visit can still
+ * send requests to it. Refuse other host names, and changes sent by other sites.
+ * Browsers always send Origin on those; scripts and Claude send none.
+ */
+function refusal(req) {
+  const host = req.headers.host;
+  if (host && !LOCAL_HOST.test(host)) return "unexpected host name";
+  if (req.method === "GET" || req.method === "HEAD") return null;
+  const origin = req.headers.origin;
+  if (origin && origin !== `http://${host}`) return "request came from another site";
+  return null;
+}
+
+/** Answers in a run that still need a judgement, with any that must stay on this computer removed. */
+function toMark(run, { assessor, includePrivate = false, redo = false }) {
+  const cloud = assessor !== "local";
+  const wanted = (run.results ?? []).filter((r) => r.rubric?.length && !r.unanswered && !r.failed && (redo || r.assessment?.assessor !== assessor));
+  const eligible = cloud && !includePrivate ? wanted.filter((r) => !(r.suiteLocal ?? SUITES[r.battery]?.local ?? true)) : wanted;
+  return { eligible, heldBack: wanted.length - eligible.length };
+}
+
+async function startMarking({ run, assessor, model, includePrivate, redo }) {
+  const { eligible, heldBack } = toMark(run, { assessor, includePrivate, redo });
+  const job = { runId: run.id, assessor, total: eligible.length, done: 0, failed: 0, heldBack, error: null, running: true };
+  marking = job;
+  (async () => {
+    // Shuffled, so no model's answers are always marked first.
+    const queue = [...eligible].sort(() => Math.random() - 0.5);
+    for (const result of queue) {
+      try {
+        result.assessment = await judge(result, { assessor, model });
+      } catch (error) {
+        job.failed += 1;
+        job.error = String(error.message ?? error);
+        // Nothing has worked yet, so the set-up is wrong. Stop early.
+        if (job.failed >= 3 && job.failed === job.done + 1) break;
+      }
+      job.done += 1;
+      if (job.done % 5 === 0) await saveRun(run).catch(() => {});
+    }
+    await releaseAssessor({ assessor, model });
+    await saveRun(run).catch((error) => { job.error = String(error.message ?? error); });
+    job.running = false;
+  })();
+  return job;
+}
+
+const busy = () => current?.run.status === "running" || Boolean(marking?.running);
+
+async function inventorySizes() {
+  try {
+    return Object.fromEntries((await listModels()).map((m) => [m.name, m.size]));
+  } catch {
+    return {};
+  }
+}
 
 async function readRoleMap() {
   if (!CONFIG_PATH) return {};
@@ -111,6 +180,7 @@ async function startRun(config) {
       const results = await executePlan(plan, {
         shouldStop: () => current?.cancelled,
         onProgress: ({ index, record, step }) => {
+          record.runId = run.id;
           run.done = index;
           run.results.push(record);
           if (current) current.currentStep = plan[index] ?? null;
@@ -137,6 +207,9 @@ const server = createServer(async (req, res) => {
   const route = url.pathname;
 
   try {
+    const refused = refusal(req);
+    if (refused) return json(res, 403, { error: refused });
+
     if (route === "/api/health") {
       return json(res, 200, {
         ...(await ping()),
@@ -176,6 +249,7 @@ const server = createServer(async (req, res) => {
 
     if (route === "/api/run" && req.method === "POST") {
       if (current && current.run.status === "running") return json(res, 409, { error: "a run is already in progress" });
+      if (marking?.running) return json(res, 409, { error: "answers are still being marked" });
       const body = await readBody(req);
       const repetitions = Number(body.repetitions ?? 1);
       const numCtx = Number(body.numCtx ?? 16384);
@@ -236,7 +310,74 @@ const server = createServer(async (req, res) => {
       const run = id ? await loadRun(id, { activeRunId: current?.run?.id }) : current?.run ?? null;
       if (!run) return json(res, 404, { error: "run not found" });
       const humanScores = await loadHumanScores();
-      return json(res, 200, { run, summary: summarise(run.results || [], humanScores), humanScores });
+      const marked = { ...run, results: (run.results ?? []).map((r) => ({ ...r, finalScore: finalScore(r, humanScores) })) };
+      return json(res, 200, { run: marked, summary: summarise(run.results || [], humanScores), humanScores, agreement: assessorAgreement(run.results ?? [], humanScores) });
+    }
+
+    if (route === "/api/assess" && req.method === "POST") {
+      if (busy()) return json(res, 409, { error: "wait for the current run or marking to finish" });
+      const body = await readBody(req);
+      if (!["local", "jev"].includes(body.assessor)) return json(res, 400, { error: "assessor must be local or jev" });
+      if (body.assessor === "local" && !body.model) return json(res, 400, { error: "pick a local model to do the marking" });
+      if (body.assessor === "jev" && !process.env.TYPESAFE_API_KEY) return json(res, 400, { error: "set TYPESAFE_API_KEY and restart the server to use Jev" });
+      const run = body.runId ? await loadRun(body.runId) : null;
+      if (!run) return json(res, 404, { error: "run not found" });
+      return json(res, 200, await startMarking({ ...body, run }));
+    }
+
+    if (route === "/api/assess/status") return json(res, 200, marking ?? { running: false });
+
+    // Claude (or any outside marker) reads answers blind here and sends marks back.
+    if (route === "/api/assess/pending") {
+      const run = await loadRun(url.searchParams.get("runId"), { activeRunId: current?.run?.id });
+      if (!run) return json(res, 404, { error: "run not found" });
+      const { eligible, heldBack } = toMark(run, { assessor: "claude", includePrivate: url.searchParams.get("includePrivate") === "true" });
+      const items = eligible.map((r) => ({ id: run.results.indexOf(r), prompt: r.prompt, answer: r.reply ?? "", criteria: r.rubric }));
+      return json(res, 200, { runId: run.id, heldBack, items: items.sort(() => Math.random() - 0.5) });
+    }
+
+    if (route === "/api/assess/submit" && req.method === "POST") {
+      if (busy()) return json(res, 409, { error: "wait for the current run or marking to finish" });
+      const body = await readBody(req);
+      const run = body.runId ? await loadRun(body.runId) : null;
+      if (!run) return json(res, 404, { error: "run not found" });
+      try {
+        for (const { id, marks } of body.results ?? []) {
+          const result = run.results[id];
+          if (!result?.rubric?.length) throw new Error(`no written answer with id ${id}`);
+          result.assessment = summariseMarks(result.rubric, marks, "claude", body.model);
+        }
+      } catch (error) {
+        return json(res, 400, { error: error.message });
+      }
+      await saveRun(run);
+      return json(res, 200, { saved: body.results?.length ?? 0 });
+    }
+
+    if (route === "/api/report") {
+      const run = await loadRun(url.searchParams.get("id"), { activeRunId: current?.run?.id });
+      if (!run) return json(res, 404, { error: "run not found" });
+      const report = buildReport({ run, summary: summarise(run.results ?? [], await loadHumanScores()), suites: SUITES, sizes: await inventorySizes() });
+      res.writeHead(200, { "Content-Type": "text/markdown; charset=utf-8", "Content-Disposition": 'attachment; filename="which-model.md"' });
+      return res.end(report);
+    }
+
+    if (route === "/api/suites" && req.method === "GET") {
+      return json(res, 200, Object.values(SUITES).map((s) => ({ ...s, editable: s.source === `benchmarks/local/${s.id}.json` })));
+    }
+
+    if (route === "/api/suites" || route === "/api/suites/reload") {
+      if (current?.run.status === "running") return json(res, 409, { error: "wait for the run to finish" });
+      try {
+        if (route === "/api/suites/reload") await reloadSuites();
+        else if (req.method === "POST") await saveJsonSuite(await readBody(req));
+        else if (req.method === "DELETE") await deleteJsonSuite(url.searchParams.get("id"));
+        else return json(res, 404, { error: "no such route" });
+      } catch (error) {
+        return json(res, 400, { error: error.message });
+      }
+      await reloadSuites();
+      return json(res, 200, { suites: SUITE_META, errors: LOCAL_SUITE_ERRORS });
     }
 
     if (route === "/api/score" && req.method === "POST") {

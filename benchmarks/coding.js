@@ -72,7 +72,7 @@ export const cases = [
   },
   {
     id: "code-debounce-logic",
-    tier: "medium",
+    tier: "easy",
     functionName: "compressRanges",
     prompt:
       "Write a JavaScript function `compressRanges(numbers)` that takes a sorted array of unique integers and " +
@@ -89,7 +89,7 @@ export const cases = [
   },
   {
     id: "code-merge-intervals",
-    tier: "medium",
+    tier: "easy",
     functionName: "mergeIntervals",
     prompt:
       "Write a JavaScript function `mergeIntervals(intervals)` that takes an array of [start, end] number pairs " +
@@ -168,5 +168,132 @@ export const cases = [
         expect: [],
       },
     ],
+  },
+
+  // ---------------- harder cases, added December 2026 ----------------
+  {
+    "id": "code-split-pence",
+    "tier": "medium",
+    "functionName": "splitPence",
+    "prompt": "Write a JavaScript function `splitPence(total, weights)` that shares a whole number of pence between people. `weights` is an array of non-negative numbers. Each person first gets their exact share rounded towards zero to whole pence. The pence left over go one each to the people whose exact shares had the largest remainders; on a tie, the lower index goes first. The result must always add up to `total`. If `total` is negative, split the positive amount by the same rules and make every share negative (use 0, never -0). Return null if `weights` is empty, contains a negative number, or adds up to 0.",
+    "tests": [
+      {
+        "call": "splitPence(100, [1,1,1])",
+        "expect": [
+          34,
+          33,
+          33
+        ]
+      },
+      {
+        "call": "splitPence(5, [3,3,1])",
+        "expect": [
+          2,
+          2,
+          1
+        ]
+      },
+      {
+        "call": "splitPence(1000, [1,2,4])",
+        "expect": [
+          143,
+          286,
+          571
+        ]
+      },
+      {
+        "call": "splitPence(-100, [1,1,1])",
+        "expect": [
+          -34,
+          -33,
+          -33
+        ]
+      },
+      {
+        "call": "splitPence(2, [1,1,1,1])",
+        "expect": [
+          1,
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "call": "splitPence(10, [0,5,0])",
+        "expect": [
+          0,
+          10,
+          0
+        ]
+      },
+      {
+        "call": "splitPence(10, [])",
+        "expect": null
+      },
+      {
+        "call": "splitPence(10, [0,0])",
+        "expect": null
+      },
+      {
+        "call": "splitPence(10, [5,-1])",
+        "expect": null
+      }
+    ]
+  },
+  {
+    "id": "code-evaluate",
+    "tier": "hard",
+    "functionName": "evaluate",
+    "prompt": "Write a JavaScript function `evaluate(expr)` that works out an arithmetic expression given as a string and returns a number. Support decimal numbers, + - * / ^, brackets, spaces anywhere between tokens, and unary minus. Rules: ^ is right-associative and binds tighter than unary minus, so -2^2 is -4 and 2^3^2 is 512; an exponent may itself start with a minus, so 2^-1 is 0.5; * and / bind tighter than + and -, and equal operators work left to right. Return null for anything malformed (including an empty string, unbalanced brackets, two numbers in a row, or a missing operand) and for division by zero. Do not use eval or the Function constructor.",
+    "tests": [
+      {
+        "call": "evaluate('2 + 3 * 4')",
+        "expect": 14
+      },
+      {
+        "call": "evaluate('-2^2')",
+        "expect": -4
+      },
+      {
+        "call": "evaluate('2^3^2')",
+        "expect": 512
+      },
+      {
+        "call": "evaluate('2^-1')",
+        "expect": 0.5
+      },
+      {
+        "call": "evaluate('8 / 4 / 2')",
+        "expect": 1
+      },
+      {
+        "call": "evaluate('2 - -3')",
+        "expect": 5
+      },
+      {
+        "call": "evaluate('(1 + 2) * -(4 - 1)')",
+        "expect": -9
+      },
+      {
+        "call": "evaluate('1 2')",
+        "expect": null
+      },
+      {
+        "call": "evaluate('(1 + 2')",
+        "expect": null
+      },
+      {
+        "call": "evaluate('3 +')",
+        "expect": null
+      },
+      {
+        "call": "evaluate('4 / (2 - 2)')",
+        "expect": null
+      },
+      {
+        "call": "evaluate('')",
+        "expect": null
+      }
+    ]
   },
 ];
