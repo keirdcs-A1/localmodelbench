@@ -21,6 +21,7 @@
   <button role="tab" data-tab="score" aria-selected="false">Score answers</button>
   <button role="tab" data-tab="inventory" aria-selected="false">Inventory</button>
   <button role="tab" data-tab="benchmarks" aria-selected="false">Benchmarks</button>
+  <button role="tab" data-tab="tests" aria-selected="false">My tests</button>
 </nav>
 
 <main>
@@ -75,6 +76,7 @@
       <div class="row">
         <h2 style="margin:0">Results</h2>
         <span class="spacer" style="flex:1"></span>
+        <a id="report-link" class="ghost" download hidden>Download report</a>
         <select id="run-picker" style="font:inherit;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary)"></select>
       </div>
     </div>
@@ -89,7 +91,55 @@
         expected to win. Deterministic checks are already applied; this is the judgement half.</p>
       <div class="row"><span class="muted" id="score-progress"></span></div>
     </div>
+    <div class="card">
+      <h2>Or have an assessor mark them</h2>
+      <p class="hint">The assessor answers each yes/no criterion without knowing which model wrote the answer.
+        Mark a few yourself as well, and the app shows how often it agrees with you.</p>
+      <div class="run-settings">
+        <label><span>Assessor</span><select id="assessor">
+          <option value="local">A model on this computer</option>
+          <option value="jev">Jev (TypeSafe, sends answers over the internet)</option>
+        </select></label>
+        <label id="assessor-model-label"><span>Marking model</span><select id="assessor-model"></select></label>
+        <label class="check" id="private-label" hidden><input type="checkbox" id="include-private"><span>Also send answers from my own private tests</span></label>
+      </div>
+      <p class="muted">Pick the strongest model you have, ideally one you are not testing.</p>
+      <div class="row"><button class="primary" id="assess" type="button">Mark answers</button><span class="muted" id="assess-status"></span></div>
+    </div>
     <div id="score-body"><p class="empty">Nothing waiting to be scored.</p></div>
+  </section>
+
+  <!-- ---------------- MY TESTS ---------------- -->
+  <section id="tab-tests" hidden>
+    <div class="card">
+      <h2>Your tests</h2>
+      <p class="hint">These stay on your computer. Claude can write them for you too: see the README.</p>
+      <div id="my-suites"></div>
+    </div>
+    <div class="card">
+      <h2>New writing test</h2>
+      <p class="hint">Say what you want written, then list what a good answer must do as yes/no questions.
+        "Does it open with the revenue figure?" works well. "Is it good?" does not.</p>
+      <form id="writing-form" class="editor">
+        <label><span>Test set name</span><input name="suite" required placeholder="Results announcements"></label>
+        <label><span>Difficulty</span><select name="tier"><option>easy</option><option selected>medium</option><option>hard</option></select></label>
+        <label><span>The task</span><textarea name="prompt" rows="4" required></textarea></label>
+        <label><span>Yes/no criteria, one per line</span><textarea name="rubric" rows="4" required></textarea></label>
+        <label><span>Words that must appear, one per line (optional)</span><textarea name="must" rows="2"></textarea></label>
+        <label><span>Words that must not appear, one per line (optional)</span><textarea name="never" rows="2"></textarea></label>
+        <label><span>Word limit (optional)</span><input name="words" type="number" min="1"></label>
+        <div class="row"><button class="primary">Add test</button><span class="muted" id="writing-status"></span></div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Edit as text</h2>
+      <p class="hint">Every kind of test, including coding and tool use, as JSON (a structured text format). Choose a set to copy or edit, change it, then save.</p>
+      <div class="editor">
+        <label><span>Start from</span><select id="json-source"></select></label>
+        <textarea id="json-editor" rows="18" spellcheck="false" aria-label="Test set as JSON"></textarea>
+        <div class="row"><button class="primary" id="json-save" type="button">Save</button><span class="muted" id="json-status"></span></div>
+      </div>
+    </div>
   </section>
 
   <!-- ---------------- INVENTORY ---------------- -->

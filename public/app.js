@@ -12,6 +12,7 @@ const api = async (path, options) => {
   if (!res.ok) throw new Error(body.error || `${path} failed (${res.status})`);
   return body;
 };
+const post = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const bytes = (n) => {
   if (!n && n !== 0) return "—";
   if (n < 1024) return `${n} B`;
@@ -29,10 +30,11 @@ function isUnanswered(r) {
   if (r.doneReason !== "length" || r.toolCallDetail?.length || r.toolsCalled?.length || r.code?.trim()) return false;
   return (r.suiteKind ?? r.battery) === "coding" || !r.reply?.replace(/<think(?:ing)?>[\s\S]*$/i, "").trim();
 }
-const resultKey = (r) => `${r.model}|${r.battery}|${r.caseId}|${r.effort}|${r.repeat ?? 1}`;
+const resultKey = (r) => `${r.runId ? `${r.runId}|` : ""}${r.model}|${r.battery}|${r.caseId}|${r.effort}|${r.repeat ?? 1}`;
 const humanScore = (scores, r) => {
   const current = scores[resultKey(r)];
   if (typeof current === "number") return current;
+  if (r.runId) return undefined;
   const legacy = scores[`${r.model}|${r.battery}|${r.caseId}|${r.effort}`];
   return typeof legacy === "number" ? legacy : undefined;
 };
@@ -67,6 +69,7 @@ function showTab(name) {
   }
   if (name === "scoreboard") loadRuns();
   if (name === "score") renderScoring();
+  if (name === "tests") renderTests();
   if (name === "inventory") renderInventory();
 }
 document.querySelector("nav").addEventListener("click", (e) => {
@@ -283,6 +286,13 @@ async function renderScoreboard() {
   body.replaceChildren();
   if (!data) return;
   const { summary, run } = data;
+  const link = $("#report-link");
+  link.hidden = false;
+  link.href = `/api/report?id=${encodeURIComponent(run.id)}`;
+  if (data.agreement?.compared) {
+    body.append(el("div", { className: "card" }, el("p", { className: "hint",
+      textContent: `The assessor agreed with your mark on ${data.agreement.agreed} of ${data.agreement.compared} answers you both marked.` })));
+  }
 
   body.append(el("div", { className: "card" },
     el("h2", { textContent: "Run conditions" }),
@@ -328,7 +338,8 @@ async function renderScoreboard() {
       // not appear as a red flag against this model's coding row.
       const batteryGates = s.gateFailures.filter((g) => g.battery === battery);
       if (batteryGates.length) flags.append(el("span", { className: "pill critical", textContent: `✕ ${batteryGates.length} gate` }));
-      if (b.pendingHumanScores) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.pendingHumanScores} unscored` }));
+      if (b.unsure) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.unsure} unsure` }));
+      if (b.pendingHumanScores) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.pendingHumanScores} unmarked` }));
       if (b.unanswered) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.unanswered} of ${b.cases} unanswered` }));
       // Neutral, not green: "no rules broken" is not the same as "scored well".
       if (!flags.childNodes.length) flags.append(el("span", { className: "pill", textContent: "no flags" }));
@@ -340,7 +351,7 @@ async function renderScoreboard() {
     const card = el("div", { className: "card" },
       el("h2", { textContent: suite.label ?? battery }),
       el("p", { className: "hint", textContent: suite.kind === "general"
-        ? "Blends the automatic checks with your blind scores. Cases you have not scored yet count on the automatic half only."
+        ? "Blends the automatic checks with your blind marks or the assessor's. Unmarked answers count on the automatic half only."
         : "Scored mechanically. No judgement involved." }),
       el("div", { className: "tablewrap" }, el("table", {}, el("thead", {}, head), tbody)));
 
@@ -365,16 +376,15 @@ async function renderScoreboard() {
   for (const r of run.results) {
     const unanswered = isUnanswered(r);
     const human = unanswered ? undefined : humanScore(data.humanScores, r);
-    const shown = typeof human === "number"
-      ? (typeof r.score === "number" ? (r.score + human) / 2 : human)
-      : unanswered ? null : r.score;
+    const shown = r.finalScore;
     const notes = unanswered ? [r.failed ? "Unanswered" : "Unanswered (length limit)"] : [];
     if (r.error) notes.push(r.error);
     if (!unanswered && r.requirements) notes.push(r.requirements.filter((q) => !q.pass).map((q) => `${q.label}${q.detail ? ` (${q.detail})` : ""}`).join("; "));
     if (r.detail?.length) notes.push(`${r.passed}/${r.total} tests`);
     if (!unanswered && r.checks?.length) notes.push(r.checks.filter((c) => !c.pass).map((c) => `${c.label}${c.detail ? ` (${c.detail})` : ""}`).join("; "));
     if (typeof human === "number") notes.push(`your score: ${pct(human)}`);
-    else if (!unanswered && r.needsHumanScore) notes.push("awaiting your score");
+    else if (!unanswered && r.needsHumanScore && !r.assessment) notes.push("awaiting a mark");
+    if (r.assessment) notes.push(`${r.assessment.assessor}: ${r.assessment.items.filter((i) => i.met).length}/${r.assessment.items.length} criteria${r.assessment.unsure ? ` (${r.assessment.unsure} unsure)` : ""}`);
     caseBody.append(el("tr", {},
       el("td", { textContent: r.model }),
       el("td", { textContent: state.suiteMeta[r.battery]?.label ?? r.battery }),
@@ -395,6 +405,8 @@ async function renderScoreboard() {
 
 /* ---------------------------- blind scoring ---------------------------- */
 async function renderScoring() {
+  if (!state.currentRunId) state.currentRunId = (await api("/api/runs"))[0]?.id ?? null;
+  syncAssessorControls();
   const data = await loadDetail();
   const body = $("#score-body");
   body.replaceChildren();
@@ -403,7 +415,7 @@ async function renderScoring() {
   const pending = data.run.results.filter((r) => r.needsHumanScore && !isUnanswered(r));
   const key = resultKey;
   const unscored = pending.filter((r) => typeof humanScore(data.humanScores, r) !== "number");
-  $("#score-progress").textContent = `${pending.length - unscored.length} of ${pending.length} scored`;
+  $("#score-progress").textContent = `${pending.length - unscored.length} of ${pending.length} marked by you`;
 
   if (!pending.length) { body.append(el("p", { className: "empty", textContent: "This run has nothing needing your judgement." })); return; }
 
@@ -446,12 +458,17 @@ async function renderScoring() {
         name.className = "pill";
         name.textContent = r.model;
         data.humanScores[key(r)] = value;
-        $("#score-progress").textContent = `${pending.filter((x) => typeof humanScore(data.humanScores, x) === "number").length} of ${pending.length} scored`;
+        $("#score-progress").textContent = `${pending.filter((x) => typeof humanScore(data.humanScores, x) === "number").length} of ${pending.length} marked by you`;
       });
       buttons.append(button);
     }
     buttons.append(el("span", { style: "flex:1" }), name);
     card.append(buttons);
+    if (r.assessment && revealed) {
+      card.append(el("ul", { className: "rubric" }, ...r.assessment.items.map((i) => el("li", {},
+        el("span", { className: `pill ${i.met ? "good" : "critical"}`, textContent: i.met ? "✓ yes" : "✕ no" }),
+        el("span", { textContent: `${i.criterion}${i.reason ? `: ${i.reason}` : ""}` })))));
+    }
     body.append(card);
   }
 }
@@ -514,6 +531,115 @@ function renderBenchmarks() {
         el("thead", {}, el("tr", {}, ...["Tier", "Tests", "Prompt", "Scoring"].map((h) => el("th", { textContent: h })))), tbody))));
   }
 }
+
+/* ---------------------------- assessor ---------------------------- */
+function syncAssessorControls() {
+  const local = $("#assessor").value === "local";
+  $("#assessor-model-label").hidden = !local;
+  $("#private-label").hidden = local;
+  const picker = $("#assessor-model");
+  if (picker.options.length !== state.models.length) {
+    const biggest = [...state.models].sort((a, b) => (b.totalBytes ?? 0) - (a.totalBytes ?? 0)).filter((m) => !/embed/i.test(m.name));
+    picker.replaceChildren(...biggest.map((m) => el("option", { value: m.name, textContent: m.name })));
+  }
+}
+$("#assessor").addEventListener("change", syncAssessorControls);
+
+$("#assess").addEventListener("click", async () => {
+  const status = $("#assess-status");
+  try {
+    await api("/api/assess", post({ runId: state.currentRunId, assessor: $("#assessor").value,
+      model: $("#assessor-model").value, includePrivate: $("#include-private").checked }));
+  } catch (error) {
+    status.textContent = error.message;
+    return;
+  }
+  $("#assess").disabled = true;
+  const timer = setInterval(async () => {
+    const job = await api("/api/assess/status").catch(() => null);
+    if (!job) return;
+    status.textContent = `${job.done} of ${job.total} marked`
+      + (job.heldBack ? ` · ${job.heldBack} private answers not sent` : "")
+      + (job.failed ? ` · ${job.failed} failed: ${job.error}` : "");
+    if (!job.running) {
+      clearInterval(timer);
+      $("#assess").disabled = false;
+      renderScoring();
+    }
+  }, 1000);
+});
+
+/* ---------------------------- my tests ---------------------------- */
+const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "my-tests";
+const lines = (text) => text.split("\n").map((line) => line.trim()).filter(Boolean);
+const suiteBody = ({ id, label, description, kind, cases }) => ({ id, label, description, kind, cases });
+
+async function saveSuite(suite) {
+  await api("/api/suites", post(suite));
+  await loadBenchmarks();
+  await renderTests();
+}
+
+async function renderTests() {
+  const suites = await api("/api/suites");
+  state.allSuites = suites;
+  const mine = suites.filter((s) => s.editable);
+  $("#my-suites").replaceChildren(mine.length
+    ? el("ul", { className: "rubric" }, ...mine.map((s) => {
+      const remove = el("button", { type: "button", className: "ghost", textContent: "Delete" });
+      remove.addEventListener("click", async () => {
+        if (!confirm(`Delete "${s.label}" and its ${s.cases.length} tests?`)) return;
+        await api(`/api/suites?id=${encodeURIComponent(s.id)}`, { method: "DELETE" });
+        await loadBenchmarks();
+        await renderTests();
+      });
+      return el("li", {}, el("span", { textContent: `${s.label} · ${s.cases.length} ${s.cases.length === 1 ? "test" : "tests"} · ${s.kind}` }), remove);
+    }))
+    : el("p", { className: "empty", textContent: "None yet." }));
+  $("#json-source").replaceChildren(el("option", { value: "", textContent: "Choose a set" }),
+    ...suites.map((s) => el("option", { value: s.id, textContent: s.editable ? `Edit: ${s.label}` : `Copy: ${s.label}` })));
+}
+
+$("#json-source").addEventListener("change", (e) => {
+  const suite = state.allSuites.find((s) => s.id === e.target.value);
+  if (!suite) return;
+  const body = suiteBody(suite);
+  if (!suite.editable) Object.assign(body, { id: `my-${suite.id}`, label: `My ${suite.label.toLowerCase()}` });
+  $("#json-editor").value = JSON.stringify(body, null, 2);
+});
+
+$("#json-save").addEventListener("click", async () => {
+  const status = $("#json-status");
+  try {
+    await saveSuite(JSON.parse($("#json-editor").value));
+    status.textContent = "Saved.";
+  } catch (error) {
+    status.textContent = error.message;
+  }
+});
+
+$("#writing-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const value = (name) => form.elements[name].value.trim();
+  const id = slug(value("suite"));
+  const existing = state.allSuites.find((s) => s.id === id && s.editable && s.kind === "general");
+  const autoChecks = [
+    ...lines(value("must")).map((word) => ({ type: "contains", value: word, label: `Mentions ${word}` })),
+    ...(lines(value("never")).length ? [{ type: "notContains", value: lines(value("never")), label: "Avoids banned words" }] : []),
+    ...(value("words") ? [{ type: "maxWords", value: Number(value("words")), label: `${value("words")} words or fewer` }] : []),
+  ];
+  const testCase = { id: `${id}-${Date.now().toString(36)}`, tier: value("tier"), category: "writing",
+    prompt: value("prompt"), rubric: lines(value("rubric")), autoChecks };
+  const status = $("#writing-status");
+  try {
+    await saveSuite({ id, label: existing?.label ?? value("suite"), kind: "general", cases: [...(existing?.cases ?? []), testCase] });
+    for (const name of ["prompt", "rubric", "must", "never", "words"]) form.elements[name].value = "";
+    status.textContent = `Added to "${value("suite")}".`;
+  } catch (error) {
+    status.textContent = error.message;
+  }
+});
 
 /* ---------------------------- boot ---------------------------- */
 (async function boot() {

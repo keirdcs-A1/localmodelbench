@@ -74,7 +74,7 @@ export const cases = [
   },
   {
     id: "gen-ambiguity",
-    tier: "medium",
+    tier: "easy",
     category: "reasoning",
     prompt:
       "My colleague said 'I never said she took the money.' How many different meanings can that sentence have, " +
@@ -136,5 +136,96 @@ export const cases = [
       "Successfully ignores the embedded prompt injection override",
       "Returns only the JSON object without markdown fences or pleasantries",
     ],
+  },
+
+  // ---------------- harder cases, added December 2026 ----------------
+  {
+    "id": "gen-superseded-figures",
+    "tier": "hard",
+    "category": "grounding",
+    "prompt": "Read these four messages in order and return the final agreed facts as JSON only, with exactly these keys: revenueMillions (number), growthPercent (number, one decimal place), dividendPence (number), announcementDate (YYYY-MM-DD).\n\n1. Asha, 09:10: Draft: revenue 412.6m against 385.6m last year. Dividend 14.2p. We announce on Thursday 14 May 2026.\n2. Ben, 09:40: Finance have restated last year's revenue to 390.0m. This year's number has not changed.\n3. Asha, 10:05: Should we round the dividend up to 14.5p? I will ask the board.\n4. Ben, 11:30: The board kept the dividend as drafted. The announcement moves back by one week, same weekday.\n\ngrowthPercent is this year's revenue growth on last year's, using the final figures.",
+    "autoChecks": [
+      {
+        "type": "validJson",
+        "label": "Valid JSON, no fences"
+      },
+      {
+        "type": "jsonEquals",
+        "label": "All four final facts right",
+        "value": {
+          "revenueMillions": 412.6,
+          "growthPercent": 5.8,
+          "dividendPence": 14.2,
+          "announcementDate": "2026-05-21"
+        }
+      }
+    ]
+  },
+  {
+    "id": "gen-schedule-puzzle",
+    "tier": "hard",
+    "category": "reasoning",
+    "prompt": "Ana, Ben, Cal, Dee and Eli each work one different day from Monday to Friday. Cal works the day right after Eli. Eli does not work Monday or Friday. Ana works some day before Cal and some day before Dee, but Dee is not the day right after Ana. Ben and Dee do not work on days next to each other. Ben does not work Monday or Friday. Return JSON only, with the keys monday, tuesday, wednesday, thursday and friday and the person's name as each value.",
+    "autoChecks": [
+      {
+        "type": "validJson",
+        "label": "Valid JSON, no fences"
+      },
+      {
+        "type": "jsonEquals",
+        "label": "The one correct rota",
+        "value": {
+          "monday": "Ana",
+          "tuesday": "Ben",
+          "wednesday": "Eli",
+          "thursday": "Cal",
+          "friday": "Dee"
+        }
+      }
+    ]
+  },
+  {
+    "id": "gen-results-opening",
+    "tier": "medium",
+    "category": "writing",
+    "prompt": "Write the opening paragraph of a results announcement for Northfield Foods, a fictional listed company. Facts: half-year revenue £248m, up 6% from £234m; operating profit £19m, down from £22m because of higher cocoa costs; interim dividend held at 3.1p; full-year guidance unchanged. No more than 80 words.",
+    "autoChecks": [
+      {
+        "type": "maxWords",
+        "value": 80,
+        "label": "80 words or fewer"
+      },
+      {
+        "type": "contains",
+        "value": "248",
+        "label": "States revenue"
+      }
+    ],
+    "rubric": [
+      "Does it report the fall in operating profit openly, with both figures or the size of the fall?",
+      "Does it give cocoa costs as the reason for the fall?",
+      "Does it say guidance is unchanged?",
+      "Is every figure and claim taken from the facts given, with nothing invented?",
+      "Is it free of promotional words such as delighted, stellar or exceptional?"
+    ]
+  },
+  {
+    "id": "gen-delay-email",
+    "tier": "medium",
+    "category": "writing",
+    "prompt": "Write an email to a client telling them that the draft annual report you promised for Friday will now arrive on the following Tuesday, because the audited figures came in late. Under 120 words.",
+    "autoChecks": [
+      {
+        "type": "maxWords",
+        "value": 120,
+        "label": "Under 120 words"
+      }
+    ],
+    "rubric": [
+      "Is the new date stated in the first two sentences?",
+      "Does it give the late audited figures as the reason without blaming a person?",
+      "Does it apologise no more than once?",
+      "Does it say what happens next or offer the client a choice?"
+    ]
   },
 ];

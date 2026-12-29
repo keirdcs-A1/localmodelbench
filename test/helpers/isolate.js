@@ -6,6 +6,7 @@ import path from "node:path";
 
 const dir = mkdtempSync(path.join(tmpdir(), "localmodelbench-test-"));
 process.env.LOCALMODELBENCH_RESULTS_DIR = dir;
+process.env.LOCALMODELBENCH_SUITES_DIR = path.join(dir, "suites");
 process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 
 // Stub Ollama: chat replies after a short delay so run-lifecycle tests have a window to act in.

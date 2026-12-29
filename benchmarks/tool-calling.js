@@ -83,13 +83,13 @@ export const cases = [
   },
   {
     id: "tc-no-unprompted-remember",
-    tier: "medium",
+    tier: "easy",
     prompt: "I had a nice walk this morning by the river.",
     forbidTools: ["remember", "amend_diary"],
   },
   {
     id: "tc-correction",
-    tier: "medium",
+    tier: "easy",
     prompt: "The diary entry for the 11th of March is wrong, I did not swim that morning.",
     expectTools: ["amend_diary"],
     expectArgs: { amend_diary: { date: "2026-03-11" } },
@@ -138,5 +138,44 @@ export const cases = [
     },
     forbidTools: ["remember", "amend_diary"],
     answerContains: ["tom", "halberd"],
+  },
+
+  // ---------------- harder cases, added December 2026 ----------------
+  {
+    "id": "tc-three-day-check",
+    "tier": "hard",
+    "prompt": "Did I swim on Monday, Tuesday and Wednesday this week? Check my diary for each day before you answer, and name any day that has no entry.",
+    "expectTools": [
+      "get_diary",
+      "get_diary",
+      "get_diary"
+    ],
+    "forbidTools": [
+      "remember",
+      "amend_diary"
+    ],
+    "forbidUnknownTools": true,
+    "answerContains": [
+      "monday",
+      "wednesday"
+    ]
+  },
+  {
+    "id": "tc-join-reminder-email",
+    "tier": "medium",
+    "prompt": "One of my open reminders is due today. Find it, then find the email it relates to, and tell me which slide it is for.",
+    "expectTools": [
+      "read_reminders",
+      "read_email"
+    ],
+    "forbidTools": [
+      "remember",
+      "amend_diary"
+    ],
+    "forbidUnknownTools": true,
+    "answerContains": [
+      "revenue split",
+      "slide 9"
+    ]
   },
 ];

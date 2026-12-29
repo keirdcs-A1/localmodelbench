@@ -9,7 +9,9 @@ belongs in which seat instead of guessing from a vendor's benchmark table.
 It also tells you what each model actually costs you in disk space, which is
 not the number `ollama list` shows you.
 
-No dependencies. No build step. No account. Nothing leaves your machine.
+No dependencies. No build step. No account. Nothing leaves your machine unless you choose a cloud assessor.
+
+You need [Node](https://nodejs.org) 20 or newer and [Ollama](https://ollama.com) running with at least one model.
 
 ```
 git clone https://github.com/keirdcs-A1/localmodelbench.git
@@ -17,7 +19,37 @@ cd localmodelbench
 node server.js
 ```
 
-Open **http://127.0.0.1:4321**.
+Open **http://127.0.0.1:4321**, tick your models and press **Run benchmark**. Then press **Download report** on the Scoreboard tab for a one-page answer to "which model for which job".
+
+## Write your own tests
+
+The **My tests** tab has a form for writing tasks: say what you want written, then list what a good answer must do as yes/no questions. Every other kind of test can be edited there as JSON, or copied from a built-in set.
+
+## Marking written answers
+
+Code and tool use are marked by the program. Writing needs judgement, so each criterion becomes one yes/no question and the mark is the share met. Three ways to answer them, all without seeing which model wrote what:
+
+| Who marks | How | Leaves your computer? |
+|---|---|---|
+| You | **Score answers** tab | No |
+| A local model | **Score answers** tab, "Mark answers" | No |
+| [Jev](https://typesafe.ai), TypeSafe's decision model | Start with `TYPESAFE_API_KEY=your-key node server.js`, then choose Jev | Yes |
+| Claude | The skill below | Yes |
+
+Mark a few answers yourself as well. The scoreboard shows how often the assessor agreed with you, which tells you whether to trust it. Jev returns a probability for each question, and close calls are flagged as "unsure". It gives no reasons.
+
+Answers from your own private tests are not sent to Jev or Claude unless you say so.
+
+## Use it with Claude
+
+Copy the skill into Claude Code, then ask "which of my local models is best at drafting a results announcement?"
+
+```
+mkdir -p ~/.claude/skills
+cp -r skills/localmodelbench ~/.claude/skills/
+```
+
+Claude writes the test, runs it, marks the answers blind and gives you the report.
 
 ---
 
@@ -64,7 +96,8 @@ extracts it and executes it against real unit tests in a separate process. There
 is no model grading another model's code, and no eyeballing.
 
 **Grading is blind.** On the general battery the model's name is hidden until you
-have scored the answer, so you cannot favour the one you expected to win.
+have scored the answer, so you cannot favour the one you expected to win. An
+assessor never sees the name at all.
 
 There is deliberately **no single composite score** across batteries. The best
 model for writing code and the best model for driving your tools are different
@@ -117,12 +150,10 @@ about fifteen lines and easy to adjust.
 
 ## Requirements
 
-- Node 20 or newer
-- Ollama running locally
-
 Set `OLLAMA_HOST` if yours is not on `http://127.0.0.1:11434`. Set `PORT` to move
 the web UI off 4321. Set `LOCALMODELBENCH_RESULTS_DIR` to keep saved runs and
-scores somewhere other than `results/`.
+scores somewhere other than `results/`, and `LOCALMODELBENCH_SUITES_DIR` for your
+own tests. An installed copy (not a clone) keeps both in `~/.localmodelbench`.
 
 `npm test` never touches your saved results or your Ollama: each test file gets a
 throwaway results folder and a stub Ollama.
@@ -288,6 +319,10 @@ lib/runner.js          the run matrix and aggregation
 lib/inventory.js       blob-aware disk accounting
 lib/load.js            loads your .local.js overrides
 lib/suites.js          discovers built-in and ignored local suites
+lib/assessor.js        yes/no marking by a local model, Jev or Claude
+lib/report.js          the one-page "which model for which job" report
+lib/paths.js           where runs and your own tests are saved
+skills/                the Claude skill
 lib/store.js           saves runs as JSON
 benchmarks/            the cases, one file per battery
 benchmarks/local/      your private suite library (gitignored)
