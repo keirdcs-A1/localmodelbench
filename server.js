@@ -295,7 +295,7 @@ const server = createServer(async (req, res) => {
     if (route === "/api/benchmarks") {
       const out = {};
       for (const [name, cases] of Object.entries(BATTERIES)) {
-        out[name] = cases.map((c) => ({ id: c.id, tier: c.tier, category: c.category ?? null, prompt: c.prompt, humanScored: Boolean(c.rubric?.length) }));
+        out[name] = cases.map((c) => ({ id: c.id, tier: c.tier, category: c.category ?? null, prompt: c.prompt, humanScored: Boolean(c.rubric?.length), wordings: 1 + (c.rewordings?.length ?? 0), level: c.level ?? null, levelLabel: c.levelLabel ?? null }));
       }
       return json(res, 200, out);
     }
@@ -313,6 +313,7 @@ const server = createServer(async (req, res) => {
         tiers: (body.tiers ?? []).filter((t) => TIERS.includes(t)),
         efforts: (body.efforts ?? []).filter((e) => EFFORTS.includes(e)),
         repetitions,
+        rewordings: body.rewordings === true,
         numCtx,
       };
       if (!config.models.length || !config.batteries.length || !config.tiers.length || !config.efforts.length) {

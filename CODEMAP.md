@@ -17,6 +17,7 @@ Private files are left out. December 2026 additions were added by hand.
 | `coding.js` | 172 | Coding battery. | `battery`, `cases` |
 | `general.js` | 140 | General intelligence battery. | `battery`, `cases` |
 | `build.js` | 30 | Build battery: one web page per task. | `battery`, `cases` |
+| `limits.js` | 390 | Breaking point: four ladders of rising difficulty. | `battery`, `cases` |
 | `tool-calling.js` | 142 | Tool-calling battery. | `battery`, `cases` |
 
 ## `lib/`
@@ -28,7 +29,9 @@ Private files are left out. December 2026 additions were added by hand.
 | `draft.js` | 40 | Drafts a writing test from examples. | `draftTest` |
 | `progress.js` | 40 | How long a run has left. | `median`, `timePerModel`, `remainingMs` |
 | `paths.js` | 25 | Where saved runs and your own tests live. | `RESULTS_DIR`, `SUITES_DIR` |
-| `report.js` | 70 | The one-page "which model for which job" report. | `buildReport` |
+| `stats.js` | 40 | Likely ranges and too-close-to-call. | `scoreRange`, `tooClose`, `PASS` |
+| `ladder-world.js` | 195 | Fake stationery wholesaler for the tool-chain ladder. | `LADDER_TOOLS`, `LADDER_SYSTEM`, `createWorld` |
+| `report.js` | 110 | The one-page "which model for which job" report. | `buildReport` |
 | `fixtures.js` | 221 | Self-contained fake tools for the tool-calling battery. | `TODAY`, `TOMORROW`, `TOOL_SCHEMAS`, `executeTool`, `KNOWN_TOOLS` +1 more |
 | `fixtures.local.js` | 143 | PERSONAL FIXTURES — Keir's version. | `TODAY`, `TOMORROW`, `YESTERDAY`, `TOOL_SCHEMAS`, `executeTool` +2 more |
 | `inventory.js` | 154 | Disk inventory for the local Ollama fleet. | `readInventory`, `annotate` |

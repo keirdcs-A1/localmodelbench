@@ -1,6 +1,6 @@
 {
   "name": "localmodelbench",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A local scoreboard for local models. Benchmarks every model in your Ollama install on tool calling, coding and general intelligence, and shows what each one actually costs you in disk space.",
   "type": "module",
   "bin": {
@@ -32,6 +32,7 @@
     "benchmarks/coding.js",
     "benchmarks/general.js",
     "benchmarks/build.js",
+    "benchmarks/limits.js",
     "benchmarks/tool-calling.js",
     "public/",
     "skills/",

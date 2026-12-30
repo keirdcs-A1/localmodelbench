@@ -232,6 +232,7 @@ export const cases = [
   // ---------------- expert ----------------
   {
     "id": "gen-restated-accounts",
+    "rewordings": ["Here are working notes for a set of accounts, all in millions. Apply the ones that change the figures and send back JSON only with the final position. Keys: revenue, operatingProfit, marginPercent (one decimal place), netDebt, previousNetDebt.\n\n1. First draft for the year: revenue 842 and operating costs 731.\n2. A restructuring charge of 9 was missed. It belongs in operating costs.\n3. Auditors found 18 of revenue that belongs to next year, along with the 11 of costs attached to it. Both move to next year.\n4. Net debt at the end of last year was 210. The draft for this year has 188.\n5. A customer payment of 6 was counted as cash received but never came in, which makes this year's net debt higher by that amount.\n6. The auditors raised treating a 14 lease as debt. Finance said no for this year.\n7. The shares closed at 731.\n\nOperating profit is revenue less operating costs. Margin is operating profit as a percentage of revenue. Use the final figures for both."],
     "tier": "expert",
     "category": "grounding",
     "prompt": "Work out the final figures from these notes and reply with JSON only, keys: revenue, operatingProfit, marginPercent (one decimal place), netDebt, previousNetDebt. Money in millions.\n\n- Draft: revenue 842, operating costs 731. Operating profit is revenue less operating costs.\n- Net debt was 210 at last year end and 188 in the draft for this year.\n- Audit: 18 of the revenue belongs to next year. The costs of 11 that go with it move too.\n- A 9 restructuring charge was left out of operating costs. Add it.\n- The auditors asked whether to reclassify a 14 lease as debt. Finance decided against for this year.\n- A 6 customer payment counted in cash never arrived, so this year's net debt is higher by that amount.\n- The share price closed at 731.\n\nMargin is operating profit as a percentage of revenue, using final figures.",
@@ -255,6 +256,7 @@ export const cases = [
   },
   {
     "id": "gen-unanswerable-fields",
+    "rewordings": ["Fill in a record from the note below and reply with JSON only. The keys are revenue2026, revenue2025, headcount, chiefExecutive and dividend2026. Money goes in as a plain number of millions of pounds. If the note does not state something, its value is null: no estimates and nothing worked out from other figures.\n\n\"Harbour Lane plc expects revenue for 2026 of about £64m. That is ahead of the £60m the board had budgeted. Headcount rose during the year. Dana Okoro, chief operating officer, is covering the chief executive's duties until an appointment is made. The board will decide on a dividend in March; last year it paid 4p.\""],
     "tier": "expert",
     "category": "grounding",
     "prompt": "Read the note and reply with JSON only, keys: revenue2026, revenue2025, headcount, chiefExecutive, dividend2026. Give money as a plain number of millions of pounds. Use null for anything the note does not state. Do not work out or guess a figure that is not stated.\n\n\"Harbour Lane plc expects revenue for 2026 of about £64m. That is ahead of the £60m the board had budgeted. Headcount rose during the year. Dana Okoro, chief operating officer, is covering the chief executive's duties until an appointment is made. The board will decide on a dividend in March; last year it paid 4p.\"",
@@ -278,6 +280,7 @@ export const cases = [
   },
   {
     "id": "gen-expenses-policy",
+    "rewordings": ["Sort these expense claims into approved and rejected under the policy. Where two rules clash, the later one wins. Reply with JSON only: {\"approved\": [claim ids], \"rejected\": [claim ids], \"total\": approved total in pounds}, with ids in order.\n\nClaims:\nA: meal in London, £28, with receipt.\nB: meal in Paris, £41, with receipt.\nC: first class rail, journey of 2 hours 50 minutes, £88, with receipt.\nD: first class rail, journey of 3 hours 20 minutes, £120, with receipt.\nE: meal in London, £9, no receipt.\nF: meal in Leeds, £26 of which £6 was a glass of wine, with receipt.\nG: taxi, £18, no receipt.\nH: meal in London, £31, with receipt.\n\nPolicy:\n1. A meal is approved up to £30. Over the limit, all of it is rejected.\n2. Rail is approved in standard class only.\n3. The meal limit is £45 when travelling overseas.\n4. First class rail is approved when the journey is over three hours.\n5. Anything without a receipt is rejected, except a meal under £10.\n6. If a meal includes any alcohol, all of it is rejected."],
     "tier": "expert",
     "category": "reasoning",
     "prompt": "Apply this expenses policy and reply with JSON only: {\"approved\": [claim ids], \"rejected\": [claim ids], \"total\": approved total in pounds}. List ids in order.\n\nPolicy, later rules override earlier ones:\n1. Meals are approved up to £30 each; a meal over the limit is rejected entirely.\n2. Rail is approved in standard class only.\n3. When travelling overseas the meal limit is £45.\n4. First class rail is approved for journeys over three hours.\n5. Nothing without a receipt is approved, except meals under £10.\n6. A meal that includes any alcohol is rejected entirely.\n\nClaims:\nA: meal, London, £28, receipt.\nB: meal, Paris, £41, receipt.\nC: rail, first class, 2 hours 50 minutes, £88, receipt.\nD: rail, first class, 3 hours 20 minutes, £120, receipt.\nE: meal, London, £9, no receipt.\nF: meal, Leeds, £26 including a £6 glass of wine, receipt.\nG: taxi, £18, no receipt.\nH: meal, London, £31, receipt.",
@@ -309,6 +312,7 @@ export const cases = [
   },
   {
     "id": "gen-time-zones",
+    "rewordings": ["Three people need an hour together on Wednesday 13 January 2027. When is the earliest they can start? The start must fall on the hour or half hour in London.\n\n- Chen is in Singapore (UTC+8) and is free 19:00 to 23:00 local time, apart from 20:00 to 20:30.\n- Aisha is in London (UTC+0) and is free 08:00 to 18:00, apart from a call from 12:00 to 13:30.\n- Ben is in New York (UTC-5) and is free 07:00 to 12:00 local time.\n\nReply with JSON only, on the 24-hour clock: {\"londonStart\": \"HH:MM\", \"newYorkStart\": \"HH:MM\", \"singaporeStart\": \"HH:MM\"}."],
     "tier": "expert",
     "category": "reasoning",
     "prompt": "Find the earliest one-hour meeting slot and reply with JSON only: {\"londonStart\": \"HH:MM\", \"newYorkStart\": \"HH:MM\", \"singaporeStart\": \"HH:MM\"}, 24-hour clock.\n\nThe date is Wednesday 13 January 2027. London is on UTC+0, New York on UTC-5, Singapore on UTC+8.\nAisha (London) can do 08:00 to 18:00 but has a call 12:00 to 13:30.\nBen (New York) can do 07:00 to 12:00 his time.\nChen (Singapore) can do from 19:00 to 23:00 her time, except 20:00 to 20:30.\nThe slot must start on the hour or half hour, London time.",
@@ -330,6 +334,7 @@ export const cases = [
   },
   {
     "id": "gen-tight-constraints",
+    "rewordings": ["Write three sentences, no more and no fewer, about a company moving its head office, and reply with nothing else. The whole text must avoid the word \"the\" and must contain the word \"team\" exactly twice. Sentence one has exactly 9 words. Sentence two begins with the word \"However\". Sentence three finishes on the word \"spring\"."],
     "tier": "expert",
     "category": "instruction-following",
     "prompt": "Write about a company moving its head office. Follow every rule: exactly three sentences; the first sentence is exactly 9 words; the second starts with the word \"However\"; the third ends with the word \"spring\"; use the word \"team\" exactly twice; do not use the word \"the\" anywhere. Reply with the three sentences only.",

@@ -53,7 +53,8 @@
           <option value="3">3 runs</option>
           <option value="5">5 runs</option>
         </select></label>
-        <span class="muted">Models use temperature 0.2 and seed 42. Each model stays loaded for its cases, then unloads before the next model.</span>
+        <label class="check"><input type="checkbox" id="rewordings"><span>Ask in other words too<span class="meta">Asks each expert question again, worded differently</span></span></label>
+        <span class="muted">Each repeat uses a different random seed, so repeats show how steady a model is. Three is a good number for a result you want to rely on. Each model stays loaded for its cases, then unloads before the next model.</span>
       </div>
       <div class="row" style="margin-top:16px">
         <button class="primary" id="start">Run benchmark</button>

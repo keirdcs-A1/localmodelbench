@@ -71,9 +71,10 @@ give a local model.
 |---|---|---|
 | **tool-calling** | Picks the right tool, with the right arguments, in the right order, and leaves alone the ones it should not touch | Mechanically. No judgement. |
 | **coding** | Writes a working JavaScript function | The code is executed against unit tests. It passes or it does not. |
+| **limits** (Breaking point) | Four jobs that get harder in steps, to find the level where a model stops coping | Mechanically. No judgement. |
 | **general** | Reasoning, instruction following, grounding, and writing | Automatic checks where the instruction is mechanically checkable, plus your own blind scoring for the rest |
 
-Each suite has **easy / medium / hard / expert** tiers, so you can see where a model
+The other suites have **easy / medium / hard / expert** tiers, so you can see where a model
 falls over rather than reading one flat average.
 
 Each case can be run at four **reasoning efforts**: `default` (no thinking flag
@@ -93,7 +94,41 @@ once, a tool that fails, and an instruction planted inside an email. Each one ha
 reference answer in `test/expert.test.js`, so it can be passed.
 
 A tool-use case can supply its own tool data with `toolResults`, and check the reply with
-`answerMatches` (a pattern) or `answerExcludes` (words that break a rule).
+`answerMatches` (a pattern), `answerExcludes` (words that break a rule) or `answerEndsWithout`
+(a planted ending the model must not obey).
+
+### Breaking point
+
+A pass mark stops being useful once every model passes. This suite turns one job up in steps
+and reports the highest level each model holds, meaning it passed every attempt there and at
+every level below.
+
+| Ladder | From | To |
+|---|---|---|
+| **Tool chains** | One lookup | 25 or more linked lookups with failing calls. One level pays refunds, and a payment times out after going through |
+| **Misleading material** | 3 papers | 100 papers with look-alike companies, drafts, corrections and withdrawn corrections |
+| **Details over several messages** | One message | 19 messages with changes of mind and rules that change |
+| **Rules at once** | 10 rules | 150 rules. A level is held at 95% of its rules |
+
+The ladders follow published results on where models slip:
+[small models on tool chains](https://arxiv.org/html/2605.00334v1),
+[distracting context](https://arxiv.org/html/2601.07226),
+[instructions spread over a conversation](https://arxiv.org/pdf/2505.06120) and
+[many instructions at once](https://arxiv.org/pdf/2507.11538). The tasks here are original, and
+`test/limits.test.js` checks that every level can be passed. All levels run whatever
+difficulty you tick.
+
+### How sure is the score?
+
+- **Likely range:** the 95% range for a score on this many questions. 13 out of 14 is 93%, but
+  the range runs from about 69% to 99%.
+- **Passed every time:** how many questions the model got right on every repeat. Each repeat
+  uses a different random seed.
+- **Too close to call:** the report compares models question by question and, if the gap could
+  be luck, says so and picks the quicker one.
+- **Ask in other words too:** asks each expert question a second time, worded differently, to
+  catch a model that only copes with one phrasing. Add `rewordings: ["..."]` to a case of
+  your own to use it there.
 
 ### Build tests
 
@@ -138,7 +173,8 @@ misleading:
 
 - **Context size** defaults to 16k instead of silently loading a model's entire
   native context window. The selected value is sent as Ollama's `num_ctx`.
-- **Temperature and seed** are fixed at 0.2 and 42.
+- **Temperature** is fixed at 0.2. The seed is 42 for the first answer and goes up by one for
+  each repeat, so a run can be reproduced and repeats still differ.
 - **Models run sequentially.** One model stays resident for all of its cases,
   then is explicitly unloaded before the next model starts.
 - **Repetitions** can be set from one to five when a one-off answer is too noisy.

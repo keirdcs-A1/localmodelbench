@@ -118,19 +118,26 @@ function updateEstimate() {
   const tiers = picked("tiers");
   const efforts = picked("efforts").length;
   const repetitions = Number($("#repetitions").value || 1);
-  let cases = 0;
+  // Answers one model gives in one suite. Ladders run every level.
+  const answers = (battery) => (state.benchmarks[battery] ?? [])
+    .filter((c) => state.suiteMeta[battery]?.kind === "ladder" || tiers.includes(c.tier))
+    .reduce((sum, c) => sum + ($("#rewordings").checked ? c.wordings : 1), 0) * efforts * repetitions;
+  let steps = 0;
+  let ms = 0;
+  let timed = true;
   for (const battery of picked("batteries")) {
-    cases += (state.benchmarks[battery] ?? []).filter((c) => tiers.includes(c.tier)).length;
+    const kind = state.suiteMeta[battery]?.kind;
+    const count = answers(battery);
+    steps += count * models;
+    if (count && (kind === "build" || kind === "ladder")) timed = false;
+    for (const m of picked("models")) {
+      // 30 seconds is the guess for a model never timed here. A web page gets 5
+      // minutes, and a ladder level three times a normal answer.
+      const usual = state.timings[m] ?? 30000;
+      ms += count * (kind === "build" ? 300000 : kind === "ladder" ? usual * 3 : usual);
+    }
   }
-  const steps = models * cases * efforts * repetitions;
-  // 30 seconds is the guess for a model that has never been timed here.
-  const perModel = cases * efforts * repetitions;
-  // A whole web page takes far longer than a short answer: allow 5 minutes each.
-  const pages = picked("batteries").includes("build")
-    ? (state.benchmarks.build ?? []).filter((c) => tiers.includes(c.tier)).length * efforts * repetitions : 0;
-  const answerMs = picked("models").reduce((sum, m) => sum + (perModel - pages) * (state.timings[m] ?? 30000), 0);
-  state.plan = { steps, ms: answerMs + pages * models * 300000,
-    timed: !pages && picked("models").every((m) => state.timings[m]) };
+  state.plan = { steps, ms, timed: timed && picked("models").every((m) => state.timings[m]) };
   $("#estimate").textContent = steps
     ? `${steps} answers, about ${duration(state.plan.ms)}${state.plan.timed ? " going by your past runs" : " as a rough guess"}.`
     : "Pick at least one of each.";
@@ -144,9 +151,12 @@ function confirmBigRun() {
   if (picked("efforts").some((e) => e !== "off")) why.push('reasoning effort other than "off", which lets some models think for minutes per answer');
   if (picked("efforts").length > 1) why.push(`${picked("efforts").length} effort settings, each repeating every question`);
   if (Number($("#repetitions").value) > 1) why.push(`${$("#repetitions").value} repetitions`);
+  if (picked("batteries").some((b) => state.suiteMeta[b]?.kind === "ladder")) why.push("the Breaking point suite, which runs every level");
+  if ($("#rewordings").checked) why.push("asking in other words too");
   return confirm(`This is a big run: ${state.plan.steps} answers, about ${duration(state.plan.ms)}.\n\nWhat makes it long: ${why.join("; ")}.\n\nYou can press Stop at any point and keep what is done. Start it?`);
 }
 $("#repetitions").addEventListener("change", updateEstimate);
+$("#rewordings").addEventListener("change", updateEstimate);
 
 async function loadModels() {
   state.timings = await api("/api/timings").catch(() => ({}));
@@ -225,6 +235,7 @@ $("#start").addEventListener("click", async () => {
     efforts: picked("efforts"),
     numCtx: Number($("#num-ctx").value),
     repetitions: Number($("#repetitions").value),
+    rewordings: $("#rewordings").checked,
   };
   if (!confirmBigRun()) return;
   try {
@@ -321,6 +332,36 @@ async function loadDetail() {
   return state.detail;
 }
 
+/** One table per ladder: how far each model got, and what happened at each level. */
+function ladderCard(battery, rows) {
+  const entries = rows.flatMap((s) => s.byBattery[battery].ladders.map((ladder) => ({ ...ladder, model: s.model })));
+  const several = new Set(entries.map((e) => e.effort)).size > 1;
+  const card = el("div", { className: "card" },
+    el("h2", { textContent: state.suiteMeta[battery]?.label ?? battery }),
+    el("p", { className: "hint", textContent: "Each job gets harder in steps. A model holds a level when it passed every attempt there and at every level below. Marked mechanically." }));
+  for (const key of new Set(entries.map((e) => e.ladder))) {
+    const climbers = entries.filter((e) => e.ladder === key).sort((a, b) => b.holds - a.holds);
+    const labels = climbers.reduce((most, e) => (e.levels.length > most.length ? e.levels : most), []);
+    const tbody = el("tbody");
+    for (const e of climbers) {
+      tbody.append(el("tr", {},
+        el("td", { textContent: `${e.model}${several ? ` · ${e.effort}` : ""}` }),
+        el("td", { className: "nowrap" }, el("strong", { textContent: `${e.holds} of ${e.levels.length}` })),
+        ...labels.map(({ level }) => {
+          const l = e.levels.find((x) => x.level === level);
+          if (!l) return el("td", { textContent: "—" });
+          const ok = l.passed === l.attempts;
+          const text = l.attempts > 1 ? `${l.passed}/${l.attempts}` : ok ? "pass" : pct(l.score);
+          return el("td", {}, el("span", { className: ok ? "pill good" : l.passed ? "pill warning" : "pill critical", textContent: `${ok ? "✓" : "✕"} ${text}` }));
+        })));
+    }
+    card.append(el("h3", { textContent: climbers[0].label }), el("div", { className: "tablewrap" }, el("table", { className: "ladder" },
+      el("thead", {}, el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: "Holds to" }),
+        ...labels.map((l) => el("th", {}, `Level ${l.level}`, el("span", { className: "meta", textContent: l.label }))))), tbody)));
+  }
+  return card;
+}
+
 async function renderScoreboard() {
   const data = await loadDetail();
   const body = $("#scoreboard-body");
@@ -337,7 +378,8 @@ async function renderScoreboard() {
 
   body.append(el("div", { className: "card" },
     el("h2", { textContent: "Run conditions" }),
-    el("p", { className: "hint", textContent: `${(run.config.numCtx ?? 16384).toLocaleString("en-GB")} token context · ${run.config.repetitions ?? 1} repetition${(run.config.repetitions ?? 1) === 1 ? "" : "s"} · temperature 0.2 · seed 42 · sequential model loading` })));
+    el("p", { className: "hint", textContent: `${(run.config.numCtx ?? 16384).toLocaleString("en-GB")} token context · ${run.config.repetitions ?? 1} repetition${(run.config.repetitions ?? 1) === 1 ? "" : "s"}${run.config.rewordings ? " · questions also asked in other words" : ""} · temperature 0.2 · sequential model loading` }),
+    el("p", { className: "hint", textContent: "A likely range is where a score could land with other questions of the same sort. If two models' ranges overlap a lot, the gap between them may be luck." })));
 
   const gated = summary.filter((s) => s.gateFailures.length);
   if (gated.length) {
@@ -359,9 +401,15 @@ async function renderScoreboard() {
     const tiers = run.config.tiers;
     const efforts = run.config.efforts;
 
+    if (rows.some((s) => s.byBattery[battery].ladders)) {
+      body.append(ladderCard(battery, rows));
+      continue;
+    }
+
     const isBuild = state.suiteMeta[battery]?.kind === "build";
     const head = el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: isBuild ? "First shot" : "Overall" }));
     if (isBuild) head.append(el("th", { textContent: "After fixing" }));
+    head.append(el("th", { textContent: "Likely range" }), el("th", { textContent: "Passed every time" }));
     for (const tier of tiers) head.append(el("th", { textContent: tier }));
     for (const effort of efforts) head.append(el("th", { className: "num", textContent: `${effort} tok/s` }));
     head.append(el("th", { textContent: "Flags" }));
@@ -372,6 +420,8 @@ async function renderScoreboard() {
       const b = s.byBattery[battery];
       const tr = el("tr", {}, el("td", { textContent: s.model }), el("td", {}, meter(b.score)));
       if (isBuild) tr.append(el("td", {}, meter(b.fixedScore)));
+      tr.append(el("td", { className: "nowrap", textContent: b.range ? `${Math.round(b.range[0] * 100)} to ${pct(b.range[1])}` : "—" }),
+        el("td", { className: "nowrap", textContent: b.questions ? `${b.everyTime} of ${b.questions}` : "—" }));
       for (const tier of tiers) tr.append(el("td", {}, meter(b.byTier[tier])));
       for (const effort of efforts) {
         const e = b.byEffort[effort];
@@ -587,9 +637,9 @@ function renderBenchmarks() {
     const tbody = el("tbody");
     for (const c of cases) {
       tbody.append(el("tr", {},
-        el("td", { textContent: c.tier }),
-        el("td", { textContent: c.category ?? "—" }),
-        el("td", { textContent: c.prompt }),
+        el("td", { textContent: c.level ? `level ${c.level}` : c.tier }),
+        el("td", { textContent: [c.category, c.levelLabel].filter(Boolean).join(": ") || "—" }),
+        el("td", { textContent: c.prompt.length > 600 ? `${c.prompt.slice(0, 600)}… (${c.prompt.length.toLocaleString("en-GB")} characters in all)` : c.prompt }),
         el("td", {}, c.humanScored ? el("span", { className: "pill warning", textContent: "⚠ you score" }) : el("span", { className: "pill good", textContent: "✓ automatic" }))));
     }
     const suite = state.suiteMeta[battery] ?? {};

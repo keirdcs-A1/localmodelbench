@@ -48,7 +48,8 @@ Show the person the cases and criteria in a short list and get their agreement b
 ## 3. Run it
 
 - `GET /api/models` lists their models. Skip embedding models.
-- `POST /api/run` with `{"models":[...],"batteries":["results-announcements"],"tiers":["easy","medium","hard"],"efforts":["off"],"repetitions":1,"numCtx":16384}`
+- `POST /api/run` with `{"models":[...],"batteries":["results-announcements"],"tiers":["easy","medium","hard"],"efforts":["off"],"repetitions":3,"numCtx":16384}`. Use 1 repetition for a quick look and 3 for a result to rely on. Add `"rewordings":true` to also ask any question that has a `rewordings` list in those other words
+- Add `"limits"` to `batteries` to include the Breaking point suite, which shows how hard a job each model can take before it fails
 - Poll `GET /api/run/status` until `status` is no longer `running`. Runs can take hours, so say roughly how long and check back at widening intervals.
 
 ## 4. Mark written answers
@@ -67,4 +68,4 @@ Then ask the person to mark five or so answers themselves on the **Score answers
 
 ## 5. Report
 
-`GET /api/report?id=<id>` returns a one-page Markdown report. Give it to them with your own short view, and say how small the test was.
+`GET /api/report?id=<id>` returns a one-page Markdown report. Give it to them with your own short view, and say how small the test was. If it says models are too close to call, say so rather than naming a winner.
