@@ -16,6 +16,7 @@ Private files are left out. December 2026 additions were added by hand.
 |---|---|---|---|
 | `coding.js` | 172 | Coding battery. | `battery`, `cases` |
 | `general.js` | 140 | General intelligence battery. | `battery`, `cases` |
+| `build.js` | 30 | Build battery: one web page per task. | `battery`, `cases` |
 | `tool-calling.js` | 142 | Tool-calling battery. | `battery`, `cases` |
 
 ## `lib/`
@@ -23,6 +24,9 @@ Private files are left out. December 2026 additions were added by hand.
 | File | Lines | What it does | Main exports |
 |---|---|---|---|
 | `assessor.js` | 120 | Marks written answers against yes/no criteria. | `judge`, `summariseMarks` |
+| `build.js` | 30 | Asking for a web page and asking for a fix. | `extractHtml`, `fixMessages`, `latest` |
+| `draft.js` | 40 | Drafts a writing test from examples. | `draftTest` |
+| `progress.js` | 40 | How long a run has left. | `median`, `timePerModel`, `remainingMs` |
 | `paths.js` | 25 | Where saved runs and your own tests live. | `RESULTS_DIR`, `SUITES_DIR` |
 | `report.js` | 70 | The one-page "which model for which job" report. | `buildReport` |
 | `fixtures.js` | 221 | Self-contained fake tools for the tool-calling battery. | `TODAY`, `TOMORROW`, `TOOL_SCHEMAS`, `executeTool`, `KNOWN_TOOLS` +1 more |
@@ -41,6 +45,7 @@ Private files are left out. December 2026 additions were added by hand.
 | File | Lines | What it does | Main exports |
 |---|---|---|---|
 | `app.js` | 527 | ModelBench frontend. |  |
+| `builds.js` | 130 | The Builds tab and its sealed frames. | `sealed`, `createBuilds` |
 
 ## `scripts/`
 

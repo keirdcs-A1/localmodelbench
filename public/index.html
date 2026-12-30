@@ -19,6 +19,7 @@
   <button role="tab" data-tab="run" aria-selected="true">Run</button>
   <button role="tab" data-tab="scoreboard" aria-selected="false">Scoreboard</button>
   <button role="tab" data-tab="score" aria-selected="false">Score answers</button>
+  <button role="tab" data-tab="builds" aria-selected="false">Builds</button>
   <button role="tab" data-tab="inventory" aria-selected="false">Inventory</button>
   <button role="tab" data-tab="benchmarks" aria-selected="false">Benchmarks</button>
   <button role="tab" data-tab="tests" aria-selected="false">My tests</button>
@@ -111,12 +112,39 @@
     <div id="score-body"><p class="empty">Nothing waiting to be scored.</p></div>
   </section>
 
+  <!-- ---------------- BUILDS ---------------- -->
+  <section id="tab-builds" hidden>
+    <div class="card">
+      <h2>Try what they built</h2>
+      <p class="hint">Answer the yes/no questions under each page. Model names stay hidden until every page for a task is marked, and a fix round needs those marks first. Each page runs in a sealed
+        box with no access to the internet, your files or this app. Click inside a page before using the keyboard.</p>
+      <div class="run-settings">
+        <label><span>Task</span><select id="build-case"></select></label>
+        <label class="check"><input type="checkbox" id="fix-with-marks"><span>Also send my "no" answers back</span></label>
+        <button class="ghost" type="button" id="fix-round">Fix round: send problems back</button>
+        <span class="muted" id="fix-status"></span>
+      </div>
+    </div>
+    <div class="builds" id="builds-body"></div>
+  </section>
+
   <!-- ---------------- MY TESTS ---------------- -->
   <section id="tab-tests" hidden>
     <div class="card">
       <h2>Your tests</h2>
       <p class="hint">These stay on your computer. Claude can write them for you too: see the README.</p>
       <div id="my-suites"></div>
+    </div>
+    <div class="card">
+      <h2>Start from your examples</h2>
+      <p class="hint">Paste two or three real examples of the job, and if you can, one bad one labelled "bad".
+        A model on this computer drafts the task and questions into the form below for you to correct.</p>
+      <div class="editor">
+        <label><span>What is the job?</span><input id="draft-about" placeholder="Opening paragraphs of results announcements"></label>
+        <label><span>Examples</span><textarea id="draft-examples" rows="6"></textarea></label>
+        <label><span>Drafting model</span><select id="draft-model"></select></label>
+        <div class="row"><button class="primary" type="button" id="draft">Draft a test</button><span class="muted" id="draft-status"></span></div>
+      </div>
     </div>
     <div class="card">
       <h2>New writing test</h2>

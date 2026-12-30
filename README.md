@@ -95,6 +95,22 @@ reference answer in `test/expert.test.js`, so it can be passed.
 A tool-use case can supply its own tool data with `toolResults`, and check the reply with
 `answerMatches` (a pattern) or `answerExcludes` (words that break a rule).
 
+### Build tests
+
+The **Build** suite asks each model for a one-page web app, from a to-do list up to a basic
+flight simulator. It is off by default because pages take minutes each. On the **Builds** tab
+you try the pages side by side with model names hidden and answer yes/no questions. A
+**fix round** sends error messages (and, if you tick it, your "no" answers) back to the model,
+up to three times. First shot and after fixing are scored separately.
+
+Pages run in a sandboxed frame with no network, no access to the app and no access to files.
+Read a page's code before running it anywhere outside this app.
+
+### A test from your own examples
+
+On **My tests**, paste a few real examples of a job. A model on your computer drafts the task
+and the yes/no questions for you to correct. Nothing is added until you press the button.
+
 ## Three things it does differently
 
 **Gates are separate from scores.** Calling a tool it was told not to touch, or
