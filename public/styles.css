@@ -203,3 +203,5 @@ details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary)
 a.ghost { text-decoration: none; }
 /* "hidden" must win over the display rules above */
 [hidden] { display: none !important; }
+
+.progress-times { font-weight: 600; margin-bottom: 4px; }

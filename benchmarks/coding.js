@@ -296,4 +296,256 @@ export const cases = [
       }
     ]
   },
+
+  // ---------------- expert ----------------
+  {
+    "id": "code-cache-with-expiry",
+    "tier": "expert",
+    "functionName": "runCache",
+    "prompt": "Write a JavaScript function `runCache(capacity, ops)` that simulates a least-recently-used cache with expiry. Each op is an array: [\"set\", time, key, value] or [\"set\", time, key, value, ttl] or [\"get\", time, key]. Times never decrease. A key set with a ttl is expired at any time >= set time + ttl; without a ttl it never expires. Setting an existing key replaces its value and expiry. A successful get and any set make that key the most recently used. Before a set evicts anything, remove every expired key; then, only if the cache is still full and the key is new, evict the least recently used key. Return an array with one entry per get: the value, or null if missing or expired.",
+    "tests": [
+      {
+        "call": "runCache(2, [[\"set\",0,\"a\",1],[\"set\",1,\"b\",2],[\"get\",2,\"a\"],[\"set\",3,\"c\",3],[\"get\",4,\"b\"],[\"get\",5,\"a\"],[\"get\",6,\"c\"]])",
+        "expect": [
+          1,
+          null,
+          1,
+          3
+        ]
+      },
+      {
+        "call": "runCache(2, [[\"set\",0,\"a\",1,5],[\"get\",4,\"a\"],[\"get\",5,\"a\"]])",
+        "expect": [
+          1,
+          null
+        ]
+      },
+      {
+        "call": "runCache(2, [[\"set\",0,\"a\",1],[\"set\",1,\"b\",2,2],[\"set\",3,\"c\",3],[\"get\",3,\"a\"],[\"get\",3,\"b\"],[\"get\",3,\"c\"]])",
+        "expect": [
+          1,
+          null,
+          3
+        ]
+      },
+      {
+        "call": "runCache(2, [[\"set\",0,\"a\",1],[\"set\",1,\"b\",2],[\"set\",2,\"a\",9],[\"set\",3,\"c\",3],[\"get\",4,\"a\"],[\"get\",4,\"b\"]])",
+        "expect": [
+          9,
+          null
+        ]
+      },
+      {
+        "call": "runCache(1, [[\"set\",0,\"a\",0],[\"get\",1,\"a\"],[\"set\",2,\"b\",false],[\"get\",3,\"a\"],[\"get\",3,\"b\"]])",
+        "expect": [
+          0,
+          null,
+          false
+        ]
+      },
+      {
+        "call": "runCache(2, [[\"set\",0,\"a\",1,3],[\"set\",1,\"a\",2],[\"get\",10,\"a\"]])",
+        "expect": [
+          2
+        ]
+      }
+    ]
+  },
+  {
+    "id": "code-working-days",
+    "tier": "expert",
+    "functionName": "addWorkingDays",
+    "prompt": "Write a JavaScript function `addWorkingDays(start, n, holidays)`. `start` is a YYYY-MM-DD string, `n` is an integer and `holidays` is an array of YYYY-MM-DD strings. A working day is Monday to Friday and not a holiday. For positive n, move forward until you have passed n working days (the start date itself never counts). For negative n, do the same backwards. For n = 0, return start if it is a working day, otherwise the next working day. Return a YYYY-MM-DD string. The result must not depend on the computer's time zone.",
+    "tests": [
+      {
+        "call": "addWorkingDays(\"2026-12-24\", 1, [\"2026-12-25\",\"2026-12-28\"])",
+        "expect": "2026-12-29"
+      },
+      {
+        "call": "addWorkingDays(\"2026-12-24\", 3, [\"2026-12-25\",\"2026-12-28\"])",
+        "expect": "2026-12-31"
+      },
+      {
+        "call": "addWorkingDays(\"2027-01-04\", -1, [\"2027-01-01\"])",
+        "expect": "2026-12-31"
+      },
+      {
+        "call": "addWorkingDays(\"2026-03-07\", 0, [])",
+        "expect": "2026-03-09"
+      },
+      {
+        "call": "addWorkingDays(\"2026-03-07\", -1, [])",
+        "expect": "2026-03-06"
+      },
+      {
+        "call": "addWorkingDays(\"2028-02-28\", 1, [])",
+        "expect": "2028-02-29"
+      },
+      {
+        "call": "addWorkingDays(\"2026-03-27\", 10, [\"2026-04-03\",\"2026-04-06\"])",
+        "expect": "2026-04-14"
+      }
+    ]
+  },
+  {
+    "id": "code-justify-text",
+    "tier": "expert",
+    "functionName": "justify",
+    "prompt": "Write a JavaScript function `justify(text, width)` that returns an array of lines, each exactly `width` characters long. Words are separated by any amount of whitespace. Put as many words on each line as fit with single spaces. Share the extra spaces between the gaps as evenly as possible, giving any remainder to the leftmost gaps. The last line, and any line holding a single word, is left-aligned and padded on the right with spaces. A word longer than width is cut into pieces of width characters: each full piece takes its own line, and the leftover piece is treated as an ordinary word. Text with no words returns an empty array.",
+    "tests": [
+      {
+        "call": "justify(\"This is an example of text justification.\", 16)",
+        "expect": [
+          "This    is    an",
+          "example  of text",
+          "justification.  "
+        ]
+      },
+      {
+        "call": "justify(\"What must be acknowledgment shall be\", 16)",
+        "expect": [
+          "What   must   be",
+          "acknowledgment  ",
+          "shall be        "
+        ]
+      },
+      {
+        "call": "justify(\"a b c d e\", 5)",
+        "expect": [
+          "a b c",
+          "d e  "
+        ]
+      },
+      {
+        "call": "justify(\"  spaced    out   words  \", 10)",
+        "expect": [
+          "spaced out",
+          "words     "
+        ]
+      },
+      {
+        "call": "justify(\"supercalifragilistic is long\", 8)",
+        "expect": [
+          "supercal",
+          "ifragili",
+          "stic  is",
+          "long    "
+        ]
+      },
+      {
+        "call": "justify(\"\", 10)",
+        "expect": []
+      }
+    ]
+  },
+  {
+    "id": "code-share-gains",
+    "tier": "expert",
+    "functionName": "realisedGains",
+    "prompt": "Write a JavaScript function `realisedGains(trades)` that works out realised profit on one share, matching sales against the oldest shares first. All money is whole pence. Each trade is {type, shares, pence, fee}. A buy adds a lot costing shares*pence + fee. A sell receives shares*pence - fee and uses up the oldest lots first; when only part of a lot is used, the cost taken is the lot's remaining cost times the fraction of its remaining shares, rounded to the nearest penny, and the rest stays with the lot. A {type: \"split\", shares: r} multiplies the number of shares in every lot by r and leaves costs unchanged. Return {gain, held}: total realised gain in pence and shares still held. Return null if any trade has shares that are not above 0, or sells more than is held.",
+    "tests": [
+      {
+        "call": "realisedGains([{type:\"buy\",shares:100,pence:200,fee:500},{type:\"sell\",shares:100,pence:250,fee:500}])",
+        "expect": {
+          "gain": 4000,
+          "held": 0
+        }
+      },
+      {
+        "call": "realisedGains([{type:\"buy\",shares:100,pence:100,fee:0},{type:\"buy\",shares:100,pence:300,fee:0},{type:\"sell\",shares:150,pence:200,fee:0}])",
+        "expect": {
+          "gain": 5000,
+          "held": 50
+        }
+      },
+      {
+        "call": "realisedGains([{type:\"buy\",shares:3,pence:100,fee:100},{type:\"sell\",shares:1,pence:200,fee:0},{type:\"sell\",shares:2,pence:200,fee:0}])",
+        "expect": {
+          "gain": 200,
+          "held": 0
+        }
+      },
+      {
+        "call": "realisedGains([{type:\"buy\",shares:10,pence:400,fee:0},{type:\"split\",shares:4},{type:\"sell\",shares:20,pence:150,fee:100}])",
+        "expect": {
+          "gain": 900,
+          "held": 20
+        }
+      },
+      {
+        "call": "realisedGains([{type:\"buy\",shares:10,pence:100,fee:0},{type:\"sell\",shares:11,pence:100,fee:0}])",
+        "expect": null
+      },
+      {
+        "call": "realisedGains([{type:\"buy\",shares:0,pence:100,fee:0}])",
+        "expect": null
+      },
+      {
+        "call": "realisedGains([])",
+        "expect": {
+          "gain": 0,
+          "held": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "code-mini-spreadsheet",
+    "tier": "expert",
+    "functionName": "evaluateSheet",
+    "prompt": "Write a JavaScript function `evaluateSheet(cells)`. Keys are cell names such as A1 (one capital letter and a row number). A value is a number, or a formula string starting with = made of terms joined by +. A term is a number, a cell name, or SUM(X:Y) over the rectangle between two cells, for example SUM(A1:B3). A cell that does not exist counts as 0. Return an object with the same keys and each cell's computed number. Any cell that depends on itself, directly or through others, and any cell that depends on such a cell, has the value \"#CYCLE\".",
+    "tests": [
+      {
+        "call": "evaluateSheet({A1: 2, A2: 3, A3: \"=A1+A2\"})",
+        "expect": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 5
+        }
+      },
+      {
+        "call": "evaluateSheet({B1: \"=SUM(A1:A3)+10\", A1: 1, A3: \"=A1+A1\"})",
+        "expect": {
+          "B1": 13,
+          "A1": 1,
+          "A3": 2
+        }
+      },
+      {
+        "call": "evaluateSheet({A1: \"=B1\", B1: \"=A1\", C1: 5})",
+        "expect": {
+          "A1": "#CYCLE",
+          "B1": "#CYCLE",
+          "C1": 5
+        }
+      },
+      {
+        "call": "evaluateSheet({A1: \"=A1+1\", A2: \"=A1+2\", A3: 4})",
+        "expect": {
+          "A1": "#CYCLE",
+          "A2": "#CYCLE",
+          "A3": 4
+        }
+      },
+      {
+        "call": "evaluateSheet({A1: 1, A2: 2, B1: 3, B2: 4, C1: \"=SUM(A1:B2)\"})",
+        "expect": {
+          "A1": 1,
+          "A2": 2,
+          "B1": 3,
+          "B2": 4,
+          "C1": 10
+        }
+      },
+      {
+        "call": "evaluateSheet({A1: \"=A2+A2\", A2: \"=A3+A3\", A3: 1.5, A4: \"=Z9+7\"})",
+        "expect": {
+          "A1": 6,
+          "A2": 3,
+          "A3": 1.5,
+          "A4": 7
+        }
+      }
+    ]
+  },
 ];

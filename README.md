@@ -73,7 +73,7 @@ give a local model.
 | **coding** | Writes a working JavaScript function | The code is executed against unit tests. It passes or it does not. |
 | **general** | Reasoning, instruction following, grounding, and writing | Automatic checks where the instruction is mechanically checkable, plus your own blind scoring for the rest |
 
-Each suite has **easy / medium / hard** tiers, so you can see where a model
+Each suite has **easy / medium / hard / expert** tiers, so you can see where a model
 falls over rather than reading one flat average.
 
 Each case can be run at four **reasoning efforts**: `default` (no thinking flag
@@ -82,6 +82,18 @@ sent), `off` (thinking explicitly disabled), `low` and `high`.
 `default` and `off` are separate runs on purpose. On some models an explicit
 `think: false` behaves differently from sending no flag at all, including leaking
 chain-of-thought into the answer, and you want to know if yours is one of them.
+
+### What makes the expert tier hard
+
+The built-in tests saturate: once every model passes a case, it stops telling them apart
+([Anthropic on agent evals](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)).
+The expert cases target places where models still slip: rules that override other rules,
+facts that are later corrected, figures that are not stated at all, several constraints at
+once, a tool that fails, and an instruction planted inside an email. Each one has a
+reference answer in `test/expert.test.js`, so it can be passed.
+
+A tool-use case can supply its own tool data with `toolResults`, and check the reply with
+`answerMatches` (a pattern) or `answerExcludes` (words that break a rule).
 
 ## Three things it does differently
 

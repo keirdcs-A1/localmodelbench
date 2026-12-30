@@ -17,6 +17,7 @@ A local scoreboard for local models: finds every model in Ollama, runs it throug
 |---|---|
 | `server.js` | Web server and API: **start here** |
 | `lib/` | The engine: `runner.js` (runs cases), `scoring.js`, `ollama.js` (talks to Ollama), `inventory.js` (installed models and disk cost), `sandbox.js` (runs generated code safely), `store.js` (saves results), `suites.js` and `load.js` (find suites) |
+| `lib/progress.js` | How long a run has left |
 | `lib/assessor.js`, `lib/report.js`, `lib/paths.js` | Yes/no marking by an assessor, the one-page report, and where data is saved |
 | `skills/localmodelbench/SKILL.md` | How Claude builds, runs and marks tests through the API |
 | `benchmarks/` | The suites: `coding.js`, `general.js`, `tool-calling.js`. `*.local.js` and `local/` are Keir's private extra cases |

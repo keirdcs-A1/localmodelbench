@@ -32,6 +32,7 @@ import {
 import { saveJsonSuite, deleteJsonSuite } from "./lib/suites.js";
 import { judge, releaseAssessor, summariseMarks } from "./lib/assessor.js";
 import { buildReport } from "./lib/report.js";
+import { timePerModel, remainingMs } from "./lib/progress.js";
 import { saveRun, loadRun, listRuns, loadHumanScores, saveHumanScore, reconcileStaleRuns } from "./lib/store.js";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -62,6 +63,16 @@ function refusal(req) {
   const origin = req.headers.origin;
   if (origin && origin !== `http://${host}`) return "request came from another site";
   return null;
+}
+
+/** Average seconds per answer for each model in past runs, newest run winning. */
+async function pastTimings() {
+  const times = {};
+  for (const { id } of (await listRuns({ activeRunId: current?.run?.id })).slice(0, 10)) {
+    const run = await loadRun(id, { activeRunId: current?.run?.id });
+    for (const [model, ms] of Object.entries(timePerModel(run?.results ?? []))) times[model] ??= ms;
+  }
+  return times;
 }
 
 /** Answers in a run that still need a judgement, with any that must stay on this computer removed. */
@@ -171,8 +182,12 @@ async function startRun(config) {
     done: 0,
     results: [],
   };
-  current = { run, cancelled: false, currentStep: plan[0] ?? null };
+  const past = await pastTimings().catch(() => ({}));
+  current = { run, plan, past, cancelled: false, currentStep: plan[0] ?? null, stepStartedAt: Date.now() };
   await saveRun(run);
+
+  // One write at a time, so an older copy can never land on top of a newer one.
+  let saving = Promise.resolve();
 
   // Fire and forget: the UI polls /api/run/status.
   (async () => {
@@ -183,8 +198,12 @@ async function startRun(config) {
           record.runId = run.id;
           run.done = index;
           run.results.push(record);
-          if (current) current.currentStep = plan[index] ?? null;
-          if (index % 5 === 0) saveRun(run).catch(() => {});
+          if (current) {
+            current.currentStep = plan[index] ?? null;
+            current.stepStartedAt = Date.now();
+          }
+          // After every answer, so nothing is lost and the file shows it is alive.
+          saving = saving.then(() => saveRun(run)).catch(() => {});
         },
       });
       run.results = results;
@@ -195,6 +214,7 @@ async function startRun(config) {
     } finally {
       run.finishedAt = new Date().toISOString();
       run.done = run.results.length;
+      await saving;
       await saveRun(run).catch(() => {});
     }
   })();
@@ -284,6 +304,10 @@ const server = createServer(async (req, res) => {
         done: run.done,
         total: run.total,
         currentStep: current.currentStep,
+        elapsedMs: (run.finishedAt ? Date.parse(run.finishedAt) : Date.now()) - Date.parse(run.startedAt),
+        stepMs: Date.now() - current.stepStartedAt,
+        remainingMs: run.status === "running" ? remainingMs(current.plan, run.results, current.past, Date.now() - current.stepStartedAt) : 0,
+        unanswered: run.results.filter((r) => r.unanswered).length,
         lastResults: run.results.slice(-6).map((r) => ({
           model: r.model,
           battery: r.battery,
@@ -302,6 +326,8 @@ const server = createServer(async (req, res) => {
       if (current) current.cancelled = true;
       return json(res, 200, { cancelled: true });
     }
+
+    if (route === "/api/timings") return json(res, 200, await pastTimings());
 
     if (route === "/api/runs") return json(res, 200, await listRuns({ activeRunId: current?.run?.id }));
 

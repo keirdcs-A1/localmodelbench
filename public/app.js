@@ -13,6 +13,12 @@ const api = async (path, options) => {
   return body;
 };
 const post = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const duration = (ms) => {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 90) return `${seconds} seconds`;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 90 ? `${minutes} minutes` : `${Math.floor(minutes / 60)} hours ${minutes % 60} minutes`;
+};
 const bytes = (n) => {
   if (!n && n !== 0) return "—";
   if (n < 1024) return `${n} B`;
@@ -56,6 +62,8 @@ const state = {
   suiteMeta: {},
   poll: null,
   currentRunId: null,
+  timings: {},
+  plan: { steps: 0, ms: 0 },
   detail: null,
 };
 
@@ -111,14 +119,29 @@ function updateEstimate() {
     cases += (state.benchmarks[battery] ?? []).filter((c) => tiers.includes(c.tier)).length;
   }
   const steps = models * cases * efforts * repetitions;
+  // 30 seconds is the guess for a model that has never been timed here.
+  const perModel = cases * efforts * repetitions;
+  state.plan = { steps, ms: picked("models").reduce((sum, m) => sum + perModel * (state.timings[m] ?? 30000), 0),
+    timed: picked("models").every((m) => state.timings[m]) };
   $("#estimate").textContent = steps
-    ? `${steps} model calls. Reckon on 10 to 60 seconds each depending on the model, so allow ${Math.round(steps * 20 / 60)} to ${Math.round(steps * 45 / 60)} minutes.`
+    ? `${steps} answers, about ${duration(state.plan.ms)}${state.plan.timed ? " going by your past runs" : " as a rough guess"}.`
     : "Pick at least one of each.";
   $("#start").disabled = steps === 0;
+}
+
+/** Ask before starting a run that will tie the computer up for a long while. */
+function confirmBigRun() {
+  if (state.plan.ms < 20 * 60000) return true;
+  const why = [`${picked("models").length} models`];
+  if (picked("efforts").some((e) => e !== "off")) why.push('reasoning effort other than "off", which lets some models think for minutes per answer');
+  if (picked("efforts").length > 1) why.push(`${picked("efforts").length} effort settings, each repeating every question`);
+  if (Number($("#repetitions").value) > 1) why.push(`${$("#repetitions").value} repetitions`);
+  return confirm(`This is a big run: ${state.plan.steps} answers, about ${duration(state.plan.ms)}.\n\nWhat makes it long: ${why.join("; ")}.\n\nYou can press Stop at any point and keep what is done. Start it?`);
 }
 $("#repetitions").addEventListener("change", updateEstimate);
 
 async function loadModels() {
+  state.timings = await api("/api/timings").catch(() => ({}));
   const data = await api("/api/models");
   $("#host").textContent = data.ok ? `Ollama at ${data.host}` : `Ollama unreachable at ${data.host}`;
   state.models = data.models ?? [];
@@ -195,6 +218,7 @@ $("#start").addEventListener("click", async () => {
     numCtx: Number($("#num-ctx").value),
     repetitions: Number($("#repetitions").value),
   };
+  if (!confirmBigRun()) return;
   try {
     const run = await api("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(config) });
     state.currentRunId = run.id;
@@ -221,6 +245,13 @@ async function pollStatus() {
     const percent = status.total ? (status.done / status.total) * 100 : 0;
     $("#progress-bar").style.width = `${percent}%`;
     const step = status.currentStep;
+    const running = status.status === "running";
+    $("#progress-times").textContent = running
+      ? `${duration(status.elapsedMs)} so far · roughly ${duration(status.remainingMs)} left`
+      : `Took ${duration(status.elapsedMs)}`;
+    $("#progress-step").textContent = running && step
+      ? `This answer has taken ${duration(status.stepMs)}. A request is given up after 10 minutes.${status.unanswered ? ` ${status.unanswered} unanswered so far.` : ""}`
+      : "";
     $("#progress-text").textContent = status.status === "running"
       ? `${status.done} of ${status.total} · currently ${step ? `${step.model} · ${state.suiteMeta[step.battery]?.label ?? step.battery} · ${step.caseId} · ${step.effort}${step.repetitions > 1 ? ` · repeat ${step.repeat}/${step.repetitions}` : ""}` : "finishing"}`
       : `${status.status} · ${status.done} of ${status.total} completed`;
@@ -246,6 +277,8 @@ async function pollStatus() {
       $("#cancel").hidden = true;
       $("#cancel").disabled = false;
       state.currentRunId = status.id;
+      state.timings = await api("/api/timings").catch(() => state.timings);
+      updateEstimate();
       await loadRuns();
       showTab("scoreboard");
     }

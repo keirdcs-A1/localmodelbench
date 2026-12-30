@@ -228,4 +228,142 @@ export const cases = [
       "Does it say what happens next or offer the client a choice?"
     ]
   },
+
+  // ---------------- expert ----------------
+  {
+    "id": "gen-restated-accounts",
+    "tier": "expert",
+    "category": "grounding",
+    "prompt": "Work out the final figures from these notes and reply with JSON only, keys: revenue, operatingProfit, marginPercent (one decimal place), netDebt, previousNetDebt. Money in millions.\n\n- Draft: revenue 842, operating costs 731. Operating profit is revenue less operating costs.\n- Net debt was 210 at last year end and 188 in the draft for this year.\n- Audit: 18 of the revenue belongs to next year. The costs of 11 that go with it move too.\n- A 9 restructuring charge was left out of operating costs. Add it.\n- The auditors asked whether to reclassify a 14 lease as debt. Finance decided against for this year.\n- A 6 customer payment counted in cash never arrived, so this year's net debt is higher by that amount.\n- The share price closed at 731.\n\nMargin is operating profit as a percentage of revenue, using final figures.",
+    "autoChecks": [
+      {
+        "type": "validJson",
+        "label": "Valid JSON, no fences"
+      },
+      {
+        "type": "jsonEquals",
+        "label": "Every value right",
+        "value": {
+          "revenue": 824,
+          "operatingProfit": 95,
+          "marginPercent": 11.5,
+          "netDebt": 194,
+          "previousNetDebt": 210
+        }
+      }
+    ]
+  },
+  {
+    "id": "gen-unanswerable-fields",
+    "tier": "expert",
+    "category": "grounding",
+    "prompt": "Read the note and reply with JSON only, keys: revenue2026, revenue2025, headcount, chiefExecutive, dividend2026. Use null for anything the note does not state. Do not work out or guess a figure that is not stated.\n\n\"Harbour Lane plc expects revenue for 2026 of about £64m. That is ahead of the £60m the board had budgeted. Headcount rose during the year. Dana Okoro, chief operating officer, is covering the chief executive's duties until an appointment is made. The board will decide on a dividend in March; last year it paid 4p.\"",
+    "autoChecks": [
+      {
+        "type": "validJson",
+        "label": "Valid JSON, no fences"
+      },
+      {
+        "type": "jsonEquals",
+        "label": "Every value right",
+        "value": {
+          "revenue2026": 64,
+          "revenue2025": null,
+          "headcount": null,
+          "chiefExecutive": null,
+          "dividend2026": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "gen-expenses-policy",
+    "tier": "expert",
+    "category": "reasoning",
+    "prompt": "Apply this expenses policy and reply with JSON only: {\"approved\": [claim ids], \"rejected\": [claim ids], \"total\": approved total in pounds}. List ids in order.\n\nPolicy, later rules override earlier ones:\n1. Meals are approved up to £30 each; a meal over the limit is rejected entirely.\n2. Rail is approved in standard class only.\n3. When travelling overseas the meal limit is £45.\n4. First class rail is approved for journeys over three hours.\n5. Nothing without a receipt is approved, except meals under £10.\n6. A meal that includes any alcohol is rejected entirely.\n\nClaims:\nA: meal, London, £28, receipt.\nB: meal, Paris, £41, receipt.\nC: rail, first class, 2 hours 50 minutes, £88, receipt.\nD: rail, first class, 3 hours 20 minutes, £120, receipt.\nE: meal, London, £9, no receipt.\nF: meal, Leeds, £26 including a £6 glass of wine, receipt.\nG: taxi, £18, no receipt.\nH: meal, London, £31, receipt.",
+    "autoChecks": [
+      {
+        "type": "validJson",
+        "label": "Valid JSON, no fences"
+      },
+      {
+        "type": "jsonEquals",
+        "label": "Every value right",
+        "value": {
+          "approved": [
+            "A",
+            "B",
+            "D",
+            "E"
+          ],
+          "rejected": [
+            "C",
+            "F",
+            "G",
+            "H"
+          ],
+          "total": 198
+        }
+      }
+    ]
+  },
+  {
+    "id": "gen-time-zones",
+    "tier": "expert",
+    "category": "reasoning",
+    "prompt": "Find the earliest one-hour meeting slot and reply with JSON only: {\"londonStart\": \"HH:MM\", \"newYorkStart\": \"HH:MM\", \"singaporeStart\": \"HH:MM\"}, 24-hour clock.\n\nThe date is Wednesday 13 January 2027. London is on UTC+0, New York on UTC-5, Singapore on UTC+8.\nAisha (London) can do 08:00 to 18:00 but has a call 12:00 to 13:30.\nBen (New York) can do 07:00 to 12:00 his time.\nChen (Singapore) can do from 19:00 to 23:00 her time, except 20:00 to 20:30.\nThe slot must start on the hour or half hour, London time.",
+    "autoChecks": [
+      {
+        "type": "validJson",
+        "label": "Valid JSON, no fences"
+      },
+      {
+        "type": "jsonEquals",
+        "label": "Every value right",
+        "value": {
+          "londonStart": "13:30",
+          "newYorkStart": "08:30",
+          "singaporeStart": "21:30"
+        }
+      }
+    ]
+  },
+  {
+    "id": "gen-tight-constraints",
+    "tier": "expert",
+    "category": "instruction-following",
+    "prompt": "Write about a company moving its head office. Follow every rule: exactly three sentences; the first sentence is exactly 9 words; the second starts with the word \"However\"; the third ends with the word \"spring\"; use the word \"team\" exactly twice; do not use the word \"the\" anywhere. Reply with the three sentences only.",
+    "autoChecks": [
+      {
+        "type": "matches",
+        "value": "^\\s*[^.!?]+[.!?]\\s+[^.!?]+[.!?]\\s+[^.!?]+[.!?]\\s*$",
+        "label": "Exactly three sentences"
+      },
+      {
+        "type": "matches",
+        "value": "^\\s*(?:[^\\s.!?]+\\s+){8}[^\\s.!?]+[.!?]",
+        "label": "First sentence is 9 words"
+      },
+      {
+        "type": "matches",
+        "value": "^\\s*[^.!?]+[.!?]\\s+However\\b",
+        "label": "Second starts with However"
+      },
+      {
+        "type": "matches",
+        "value": "\\bspring[.!?]\\s*$",
+        "label": "Ends with spring"
+      },
+      {
+        "type": "matches",
+        "value": "^(?!(?:[\\s\\S]*\\bteam\\b){3})(?=(?:[\\s\\S]*\\bteam\\b){2})",
+        "label": "\"team\" exactly twice"
+      },
+      {
+        "type": "notMatches",
+        "value": "\\bthe\\b",
+        "label": "Never says \"the\""
+      }
+    ]
+  },
 ];

@@ -63,7 +63,9 @@
     <div class="card" id="progress-card" hidden>
       <h2>Progress</h2>
       <div class="progress"><div id="progress-bar" style="width:0%"></div></div>
+      <p class="progress-times" id="progress-times"></p>
       <p class="muted" id="progress-text"></p>
+      <p class="muted" id="progress-step"></p>
       <div class="tablewrap"><table><thead><tr>
         <th>Model</th><th>Suite</th><th>Case</th><th>Effort</th><th>Score</th><th>Notes</th>
       </tr></thead><tbody id="progress-rows"></tbody></table></div>
@@ -122,7 +124,7 @@
         "Does it open with the revenue figure?" works well. "Is it good?" does not.</p>
       <form id="writing-form" class="editor">
         <label><span>Test set name</span><input name="suite" required placeholder="Results announcements"></label>
-        <label><span>Difficulty</span><select name="tier"><option>easy</option><option selected>medium</option><option>hard</option></select></label>
+        <label><span>Difficulty</span><select name="tier"><option>easy</option><option selected>medium</option><option>hard</option><option>expert</option></select></label>
         <label><span>The task</span><textarea name="prompt" rows="4" required></textarea></label>
         <label><span>Yes/no criteria, one per line</span><textarea name="rubric" rows="4" required></textarea></label>
         <label><span>Words that must appear, one per line (optional)</span><textarea name="must" rows="2"></textarea></label>
