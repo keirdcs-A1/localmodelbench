@@ -19,6 +19,7 @@
   <button role="tab" data-tab="run" aria-selected="true">Run</button>
   <button role="tab" data-tab="scoreboard" aria-selected="false">Scoreboard</button>
   <button role="tab" data-tab="score" aria-selected="false">Score answers</button>
+  <button role="tab" data-tab="builds" aria-selected="false">Builds</button>
   <button role="tab" data-tab="inventory" aria-selected="false">Inventory</button>
   <button role="tab" data-tab="benchmarks" aria-selected="false">Benchmarks</button>
   <button role="tab" data-tab="tests" aria-selected="false">My tests</button>
@@ -63,7 +64,9 @@
     <div class="card" id="progress-card" hidden>
       <h2>Progress</h2>
       <div class="progress"><div id="progress-bar" style="width:0%"></div></div>
+      <p class="progress-times" id="progress-times"></p>
       <p class="muted" id="progress-text"></p>
+      <p class="muted" id="progress-step"></p>
       <div class="tablewrap"><table><thead><tr>
         <th>Model</th><th>Suite</th><th>Case</th><th>Effort</th><th>Score</th><th>Notes</th>
       </tr></thead><tbody id="progress-rows"></tbody></table></div>
@@ -109,6 +112,22 @@
     <div id="score-body"><p class="empty">Nothing waiting to be scored.</p></div>
   </section>
 
+  <!-- ---------------- BUILDS ---------------- -->
+  <section id="tab-builds" hidden>
+    <div class="card">
+      <h2>Try what they built</h2>
+      <p class="hint">Answer the yes/no questions under each page. Model names stay hidden until every page for a task is marked, and a fix round needs those marks first. Each page runs in a sealed
+        box with no access to the internet, your files or this app. Click inside a page before using the keyboard.</p>
+      <div class="run-settings">
+        <label><span>Task</span><select id="build-case"></select></label>
+        <label class="check"><input type="checkbox" id="fix-with-marks"><span>Also send my "no" answers back</span></label>
+        <button class="ghost" type="button" id="fix-round">Fix round: send problems back</button>
+        <span class="muted" id="fix-status"></span>
+      </div>
+    </div>
+    <div class="builds" id="builds-body"></div>
+  </section>
+
   <!-- ---------------- MY TESTS ---------------- -->
   <section id="tab-tests" hidden>
     <div class="card">
@@ -117,12 +136,23 @@
       <div id="my-suites"></div>
     </div>
     <div class="card">
+      <h2>Start from your examples</h2>
+      <p class="hint">Paste two or three real examples of the job, and if you can, one bad one labelled "bad".
+        A model on this computer drafts the task and questions into the form below for you to correct.</p>
+      <div class="editor">
+        <label><span>What is the job?</span><input id="draft-about" placeholder="Opening paragraphs of results announcements"></label>
+        <label><span>Examples</span><textarea id="draft-examples" rows="6"></textarea></label>
+        <label><span>Drafting model</span><select id="draft-model"></select></label>
+        <div class="row"><button class="primary" type="button" id="draft">Draft a test</button><span class="muted" id="draft-status"></span></div>
+      </div>
+    </div>
+    <div class="card">
       <h2>New writing test</h2>
       <p class="hint">Say what you want written, then list what a good answer must do as yes/no questions.
         "Does it open with the revenue figure?" works well. "Is it good?" does not.</p>
       <form id="writing-form" class="editor">
         <label><span>Test set name</span><input name="suite" required placeholder="Results announcements"></label>
-        <label><span>Difficulty</span><select name="tier"><option>easy</option><option selected>medium</option><option>hard</option></select></label>
+        <label><span>Difficulty</span><select name="tier"><option>easy</option><option selected>medium</option><option>hard</option><option>expert</option></select></label>
         <label><span>The task</span><textarea name="prompt" rows="4" required></textarea></label>
         <label><span>Yes/no criteria, one per line</span><textarea name="rubric" rows="4" required></textarea></label>
         <label><span>Words that must appear, one per line (optional)</span><textarea name="must" rows="2"></textarea></label>

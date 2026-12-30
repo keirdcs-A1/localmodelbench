@@ -1,5 +1,7 @@
 /* ModelBench frontend. No framework, no build step. */
 
+import { createBuilds } from "./builds.js";
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -13,6 +15,12 @@ const api = async (path, options) => {
   return body;
 };
 const post = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const duration = (ms) => {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 90) return `${seconds} seconds`;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 90 ? `${minutes} minutes` : `${Math.floor(minutes / 60)} hours ${minutes % 60} minutes`;
+};
 const bytes = (n) => {
   if (!n && n !== 0) return "—";
   if (n < 1024) return `${n} B`;
@@ -56,6 +64,8 @@ const state = {
   suiteMeta: {},
   poll: null,
   currentRunId: null,
+  timings: {},
+  plan: { steps: 0, ms: 0 },
   detail: null,
 };
 
@@ -67,9 +77,11 @@ function showTab(name) {
   for (const section of document.querySelectorAll("main > section")) {
     section.hidden = section.id !== `tab-${name}`;
   }
+  if (name !== "builds") $("#builds-body").replaceChildren(); // stops pages running out of sight
   if (name === "scoreboard") loadRuns();
   if (name === "score") renderScoring();
   if (name === "tests") renderTests();
+  if (name === "builds") renderBuilds();
   if (name === "inventory") renderInventory();
 }
 document.querySelector("nav").addEventListener("click", (e) => {
@@ -111,14 +123,33 @@ function updateEstimate() {
     cases += (state.benchmarks[battery] ?? []).filter((c) => tiers.includes(c.tier)).length;
   }
   const steps = models * cases * efforts * repetitions;
+  // 30 seconds is the guess for a model that has never been timed here.
+  const perModel = cases * efforts * repetitions;
+  // A whole web page takes far longer than a short answer: allow 5 minutes each.
+  const pages = picked("batteries").includes("build")
+    ? (state.benchmarks.build ?? []).filter((c) => tiers.includes(c.tier)).length * efforts * repetitions : 0;
+  const answerMs = picked("models").reduce((sum, m) => sum + (perModel - pages) * (state.timings[m] ?? 30000), 0);
+  state.plan = { steps, ms: answerMs + pages * models * 300000,
+    timed: !pages && picked("models").every((m) => state.timings[m]) };
   $("#estimate").textContent = steps
-    ? `${steps} model calls. Reckon on 10 to 60 seconds each depending on the model, so allow ${Math.round(steps * 20 / 60)} to ${Math.round(steps * 45 / 60)} minutes.`
+    ? `${steps} answers, about ${duration(state.plan.ms)}${state.plan.timed ? " going by your past runs" : " as a rough guess"}.`
     : "Pick at least one of each.";
   $("#start").disabled = steps === 0;
+}
+
+/** Ask before starting a run that will tie the computer up for a long while. */
+function confirmBigRun() {
+  if (state.plan.ms < 20 * 60000) return true;
+  const why = [`${picked("models").length} models`];
+  if (picked("efforts").some((e) => e !== "off")) why.push('reasoning effort other than "off", which lets some models think for minutes per answer');
+  if (picked("efforts").length > 1) why.push(`${picked("efforts").length} effort settings, each repeating every question`);
+  if (Number($("#repetitions").value) > 1) why.push(`${$("#repetitions").value} repetitions`);
+  return confirm(`This is a big run: ${state.plan.steps} answers, about ${duration(state.plan.ms)}.\n\nWhat makes it long: ${why.join("; ")}.\n\nYou can press Stop at any point and keep what is done. Start it?`);
 }
 $("#repetitions").addEventListener("change", updateEstimate);
 
 async function loadModels() {
+  state.timings = await api("/api/timings").catch(() => ({}));
   const data = await api("/api/models");
   $("#host").textContent = data.ok ? `Ollama at ${data.host}` : `Ollama unreachable at ${data.host}`;
   state.models = data.models ?? [];
@@ -171,7 +202,7 @@ async function loadBenchmarks() {
     const suite = state.suiteMeta[battery] ?? {};
     const scoring = human ? `${human} you score` : "scored mechanically";
     bBox.append(checkbox("batteries", battery, suite.label ?? battery,
-      `${cases.length} cases · ${suite.description || scoring}${suite.description ? ` · ${scoring}` : ""}`, true));
+      `${cases.length} cases · ${suite.description || scoring}${suite.description ? ` · ${scoring}` : ""}`, suite.kind !== "build"));
   }
   const tBox = $("#pick-tiers");
   tBox.replaceChildren();
@@ -195,6 +226,7 @@ $("#start").addEventListener("click", async () => {
     numCtx: Number($("#num-ctx").value),
     repetitions: Number($("#repetitions").value),
   };
+  if (!confirmBigRun()) return;
   try {
     const run = await api("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(config) });
     state.currentRunId = run.id;
@@ -221,6 +253,13 @@ async function pollStatus() {
     const percent = status.total ? (status.done / status.total) * 100 : 0;
     $("#progress-bar").style.width = `${percent}%`;
     const step = status.currentStep;
+    const running = status.status === "running";
+    $("#progress-times").textContent = running
+      ? `${duration(status.elapsedMs)} so far · roughly ${duration(status.remainingMs)} left`
+      : `Took ${duration(status.elapsedMs)}`;
+    $("#progress-step").textContent = running && step
+      ? `This answer has taken ${duration(status.stepMs)}. A request is given up after 10 minutes.${status.unanswered ? ` ${status.unanswered} unanswered so far.` : ""}`
+      : "";
     $("#progress-text").textContent = status.status === "running"
       ? `${status.done} of ${status.total} · currently ${step ? `${step.model} · ${state.suiteMeta[step.battery]?.label ?? step.battery} · ${step.caseId} · ${step.effort}${step.repetitions > 1 ? ` · repeat ${step.repeat}/${step.repetitions}` : ""}` : "finishing"}`
       : `${status.status} · ${status.done} of ${status.total} completed`;
@@ -246,6 +285,8 @@ async function pollStatus() {
       $("#cancel").hidden = true;
       $("#cancel").disabled = false;
       state.currentRunId = status.id;
+      state.timings = await api("/api/timings").catch(() => state.timings);
+      updateEstimate();
       await loadRuns();
       showTab("scoreboard");
     }
@@ -318,7 +359,9 @@ async function renderScoreboard() {
     const tiers = run.config.tiers;
     const efforts = run.config.efforts;
 
-    const head = el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: "Overall" }));
+    const isBuild = state.suiteMeta[battery]?.kind === "build";
+    const head = el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: isBuild ? "First shot" : "Overall" }));
+    if (isBuild) head.append(el("th", { textContent: "After fixing" }));
     for (const tier of tiers) head.append(el("th", { textContent: tier }));
     for (const effort of efforts) head.append(el("th", { className: "num", textContent: `${effort} tok/s` }));
     head.append(el("th", { textContent: "Flags" }));
@@ -328,6 +371,7 @@ async function renderScoreboard() {
     for (const s of ranked) {
       const b = s.byBattery[battery];
       const tr = el("tr", {}, el("td", { textContent: s.model }), el("td", {}, meter(b.score)));
+      if (isBuild) tr.append(el("td", {}, meter(b.fixedScore)));
       for (const tier of tiers) tr.append(el("td", {}, meter(b.byTier[tier])));
       for (const effort of efforts) {
         const e = b.byEffort[effort];
@@ -350,7 +394,9 @@ async function renderScoreboard() {
     const suite = state.suiteMeta[battery] ?? {};
     const card = el("div", { className: "card" },
       el("h2", { textContent: suite.label ?? battery }),
-      el("p", { className: "hint", textContent: suite.kind === "general"
+      el("p", { className: "hint", textContent: suite.kind === "build"
+        ? "Marked by you on the Builds tab."
+        : suite.kind === "general"
         ? "Blends the automatic checks with your blind marks or the assessor's. Unmarked answers count on the automatic half only."
         : "Scored mechanically. No judgement involved." }),
       el("div", { className: "tablewrap" }, el("table", {}, el("thead", {}, head), tbody)));
@@ -404,6 +450,29 @@ async function renderScoreboard() {
 }
 
 /* ---------------------------- blind scoring ---------------------------- */
+const builds = createBuilds({ $, el, api, post, detail: async () => {
+  if (!state.currentRunId) state.currentRunId = (await api("/api/runs"))[0]?.id ?? null;
+  return loadDetail();
+} });
+const renderBuilds = () => builds.render();
+
+$("#draft").addEventListener("click", async () => {
+  const status = $("#draft-status");
+  status.textContent = "Drafting. This can take a minute or two.";
+  $("#draft").disabled = true;
+  try {
+    const draft = await api("/api/draft", post({ model: $("#draft-model").value, about: $("#draft-about").value, examples: $("#draft-examples").value }));
+    const form = $("#writing-form");
+    form.elements.prompt.value = draft.prompt;
+    form.elements.rubric.value = draft.rubric.join("\n");
+    if (!form.elements.suite.value) form.elements.suite.value = $("#draft-about").value || "My job";
+    status.textContent = "Drafted into the form below. Check every line before adding it.";
+  } catch (error) {
+    status.textContent = error.message;
+  }
+  $("#draft").disabled = false;
+});
+
 async function renderScoring() {
   if (!state.currentRunId) state.currentRunId = (await api("/api/runs"))[0]?.id ?? null;
   syncAssessorControls();
@@ -412,7 +481,7 @@ async function renderScoring() {
   body.replaceChildren();
   if (!data) { body.append(el("p", { className: "empty", textContent: "Run something first." })); return; }
 
-  const pending = data.run.results.filter((r) => r.needsHumanScore && !isUnanswered(r));
+  const pending = data.run.results.filter((r) => r.needsHumanScore && r.suiteKind !== "build" && !isUnanswered(r));
   const key = resultKey;
   const unscored = pending.filter((r) => typeof humanScore(data.humanScores, r) !== "number");
   $("#score-progress").textContent = `${pending.length - unscored.length} of ${pending.length} marked by you`;
@@ -583,6 +652,11 @@ async function saveSuite(suite) {
 async function renderTests() {
   const suites = await api("/api/suites");
   state.allSuites = suites;
+  if (!state.models.length) await loadModels();
+  if (!$("#draft-model").options.length) {
+    $("#draft-model").replaceChildren(...[...state.models].filter((m) => !/embed/i.test(m.name))
+      .sort((a, b) => (b.totalBytes ?? 0) - (a.totalBytes ?? 0)).map((m) => el("option", { value: m.name, textContent: m.name })));
+  }
   const mine = suites.filter((s) => s.editable);
   $("#my-suites").replaceChildren(mine.length
     ? el("ul", { className: "rubric" }, ...mine.map((s) => {

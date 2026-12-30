@@ -203,3 +203,11 @@ details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary)
 a.ghost { text-decoration: none; }
 /* "hidden" must win over the display rules above */
 [hidden] { display: none !important; }
+
+.progress-times { font-weight: 600; margin-bottom: 4px; }
+
+.builds { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; align-items: start; }
+.builds iframe { width: 100%; height: 460px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.builds .question { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-top: 6px; }
+.builds .question span { flex: 1; }
+.builds button[aria-pressed="true"] { border-color: #2a78d6; font-weight: 600; }

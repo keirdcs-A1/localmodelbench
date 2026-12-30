@@ -31,6 +31,7 @@
     "!lib/*.local.js",
     "benchmarks/coding.js",
     "benchmarks/general.js",
+    "benchmarks/build.js",
     "benchmarks/tool-calling.js",
     "public/",
     "skills/",

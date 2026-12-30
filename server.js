@@ -32,6 +32,10 @@ import {
 import { saveJsonSuite, deleteJsonSuite } from "./lib/suites.js";
 import { judge, releaseAssessor, summariseMarks } from "./lib/assessor.js";
 import { buildReport } from "./lib/report.js";
+import { timePerModel, remainingMs } from "./lib/progress.js";
+import { chat } from "./lib/ollama.js";
+import { extractHtml, fixMessages, latest, BUILD_TIMEOUT_MS, MAX_FIX_ROUNDS } from "./lib/build.js";
+import { draftTest } from "./lib/draft.js";
 import { saveRun, loadRun, listRuns, loadHumanScores, saveHumanScore, reconcileStaleRuns } from "./lib/store.js";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -64,10 +68,20 @@ function refusal(req) {
   return null;
 }
 
+/** Average seconds per answer for each model in past runs, newest run winning. */
+async function pastTimings() {
+  const times = {};
+  for (const { id } of (await listRuns({ activeRunId: current?.run?.id })).slice(0, 10)) {
+    const run = await loadRun(id, { activeRunId: current?.run?.id });
+    for (const [model, ms] of Object.entries(timePerModel(run?.results ?? []))) times[model] ??= ms;
+  }
+  return times;
+}
+
 /** Answers in a run that still need a judgement, with any that must stay on this computer removed. */
 function toMark(run, { assessor, includePrivate = false, redo = false }) {
   const cloud = assessor !== "local";
-  const wanted = (run.results ?? []).filter((r) => r.rubric?.length && !r.unanswered && !r.failed && (redo || r.assessment?.assessor !== assessor));
+  const wanted = (run.results ?? []).filter((r) => r.rubric?.length && r.suiteKind !== "build" && !r.unanswered && !r.failed && (redo || r.assessment?.assessor !== assessor));
   const eligible = cloud && !includePrivate ? wanted.filter((r) => !(r.suiteLocal ?? SUITES[r.battery]?.local ?? true)) : wanted;
   return { eligible, heldBack: wanted.length - eligible.length };
 }
@@ -98,7 +112,34 @@ async function startMarking({ run, assessor, model, includePrivate, redo }) {
   return job;
 }
 
-const busy = () => current?.run.status === "running" || Boolean(marking?.running);
+/** The fix round, if one has been started. */
+let fixing = null;
+
+const busy = () => current?.run.status === "running" || Boolean(marking?.running) || Boolean(fixing?.running);
+
+/** Send each listed page back to the model that wrote it, one at a time. */
+function startFixes(run, requests) {
+  const job = { runId: run.id, total: requests.length, done: 0, error: null, running: true };
+  fixing = job;
+  (async () => {
+    for (const { result, errors, failed } of requests) {
+      try {
+        const res = await chat({ model: result.model, messages: fixMessages(result.prompt, latest(result).html, errors, failed),
+          effort: result.effort, numCtx: run.config.numCtx, timeoutMs: BUILD_TIMEOUT_MS });
+        const html = extractHtml(res.content);
+        if (!html) throw new Error("no web page found in the reply");
+        (result.fixes ??= []).push({ html, errors, failed });
+        await saveRun(run);
+      } catch (error) {
+        job.error = `${result.model}: ${error.message ?? error}`;
+      }
+      job.done += 1;
+      await releaseAssessor({ assessor: "local", model: result.model });
+    }
+    job.running = false;
+  })();
+  return job;
+}
 
 async function inventorySizes() {
   try {
@@ -151,7 +192,10 @@ async function serveStatic(res, urlPath) {
   try {
     await stat(file);
     const body = await readFile(file);
-    res.writeHead(200, { "Content-Type": MIME[path.extname(file)] ?? "application/octet-stream" });
+    const headers = { "Content-Type": MIME[path.extname(file)] ?? "application/octet-stream" };
+    // Built pages run in sealed frames. This stops one sending its frame to another site.
+    if (rel === "index.html") headers["Content-Security-Policy"] = "frame-src 'none'; object-src 'none'";
+    res.writeHead(200, headers);
     res.end(body);
   } catch {
     res.writeHead(404, { "Content-Type": "text/plain" });
@@ -171,8 +215,12 @@ async function startRun(config) {
     done: 0,
     results: [],
   };
-  current = { run, cancelled: false, currentStep: plan[0] ?? null };
+  const past = await pastTimings().catch(() => ({}));
+  current = { run, plan, past, cancelled: false, currentStep: plan[0] ?? null, stepStartedAt: Date.now() };
   await saveRun(run);
+
+  // One write at a time, so an older copy can never land on top of a newer one.
+  let saving = Promise.resolve();
 
   // Fire and forget: the UI polls /api/run/status.
   (async () => {
@@ -183,8 +231,12 @@ async function startRun(config) {
           record.runId = run.id;
           run.done = index;
           run.results.push(record);
-          if (current) current.currentStep = plan[index] ?? null;
-          if (index % 5 === 0) saveRun(run).catch(() => {});
+          if (current) {
+            current.currentStep = plan[index] ?? null;
+            current.stepStartedAt = Date.now();
+          }
+          // After every answer, so nothing is lost and the file shows it is alive.
+          saving = saving.then(() => saveRun(run)).catch(() => {});
         },
       });
       run.results = results;
@@ -195,6 +247,7 @@ async function startRun(config) {
     } finally {
       run.finishedAt = new Date().toISOString();
       run.done = run.results.length;
+      await saving;
       await saveRun(run).catch(() => {});
     }
   })();
@@ -250,6 +303,7 @@ const server = createServer(async (req, res) => {
     if (route === "/api/run" && req.method === "POST") {
       if (current && current.run.status === "running") return json(res, 409, { error: "a run is already in progress" });
       if (marking?.running) return json(res, 409, { error: "answers are still being marked" });
+      if (fixing?.running) return json(res, 409, { error: "pages are still being fixed" });
       const body = await readBody(req);
       const repetitions = Number(body.repetitions ?? 1);
       const numCtx = Number(body.numCtx ?? 16384);
@@ -284,6 +338,10 @@ const server = createServer(async (req, res) => {
         done: run.done,
         total: run.total,
         currentStep: current.currentStep,
+        elapsedMs: (run.finishedAt ? Date.parse(run.finishedAt) : Date.now()) - Date.parse(run.startedAt),
+        stepMs: Date.now() - current.stepStartedAt,
+        remainingMs: run.status === "running" ? remainingMs(current.plan, run.results, current.past, Date.now() - current.stepStartedAt) : 0,
+        unanswered: run.results.filter((r) => r.unanswered).length,
         lastResults: run.results.slice(-6).map((r) => ({
           model: r.model,
           battery: r.battery,
@@ -302,6 +360,8 @@ const server = createServer(async (req, res) => {
       if (current) current.cancelled = true;
       return json(res, 200, { cancelled: true });
     }
+
+    if (route === "/api/timings") return json(res, 200, await pastTimings());
 
     if (route === "/api/runs") return json(res, 200, await listRuns({ activeRunId: current?.run?.id }));
 
@@ -342,16 +402,50 @@ const server = createServer(async (req, res) => {
       const run = body.runId ? await loadRun(body.runId) : null;
       if (!run) return json(res, 404, { error: "run not found" });
       try {
-        for (const { id, marks } of body.results ?? []) {
+        const assessor = body.assessor === "you" ? "you" : "claude";
+        for (const { id, marks, version } of body.results ?? []) {
           const result = run.results[id];
-          if (!result?.rubric?.length) throw new Error(`no written answer with id ${id}`);
-          result.assessment = summariseMarks(result.rubric, marks, "claude", body.model);
+          if (!result?.rubric?.length) throw new Error(`no answer to mark with id ${id}`);
+          // Version 0 is the first attempt; 1 upwards are fixes.
+          const target = version ? result.fixes?.[version - 1] : result;
+          if (!target) throw new Error(`answer ${id} has no version ${version}`);
+          target.assessment = summariseMarks(result.rubric, marks, assessor, body.model);
         }
       } catch (error) {
         return json(res, 400, { error: error.message });
       }
       await saveRun(run);
       return json(res, 200, { saved: body.results?.length ?? 0 });
+    }
+
+    if (route === "/api/fix" && req.method === "POST") {
+      if (busy()) return json(res, 409, { error: "wait for the current job to finish" });
+      const body = await readBody(req);
+      const run = body.runId ? await loadRun(body.runId) : null;
+      if (!run) return json(res, 404, { error: "run not found" });
+      const clean = (list) => (Array.isArray(list) ? list.slice(0, 10).map((item) => String(item).slice(0, 300)) : []);
+      const requests = (body.requests ?? [])
+        .map(({ id, errors, failed }) => ({ result: run.results[id], errors: clean(errors), failed: clean(failed) }))
+        .filter(({ result, errors, failed }) => result?.html && (result.fixes?.length ?? 0) < MAX_FIX_ROUNDS && (errors.length || failed.length));
+      if (!requests.length) return json(res, 400, { error: "nothing to send back: no errors, or three rounds already used" });
+      // Otherwise the first attempt would never get a score of its own.
+      if (requests.some(({ result }) => !latest(result).assessment)) return json(res, 400, { error: "answer the yes/no questions for every page first, so this attempt is scored" });
+      return json(res, 200, startFixes(run, requests));
+    }
+
+    if (route === "/api/fix/status") return json(res, 200, fixing ?? { running: false });
+
+    if (route === "/api/draft" && req.method === "POST") {
+      if (busy()) return json(res, 409, { error: "wait for the current job to finish" });
+      const body = await readBody(req);
+      if (!body.model || !String(body.examples ?? "").trim()) return json(res, 400, { error: "pick a model and paste at least one example" });
+      try {
+        return json(res, 200, await draftTest(body));
+      } catch (error) {
+        return json(res, 400, { error: error.message });
+      } finally {
+        await releaseAssessor({ assessor: "local", model: body.model });
+      }
     }
 
     if (route === "/api/report") {
