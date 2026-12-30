@@ -257,7 +257,7 @@ export const cases = [
     "id": "gen-unanswerable-fields",
     "tier": "expert",
     "category": "grounding",
-    "prompt": "Read the note and reply with JSON only, keys: revenue2026, revenue2025, headcount, chiefExecutive, dividend2026. Use null for anything the note does not state. Do not work out or guess a figure that is not stated.\n\n\"Harbour Lane plc expects revenue for 2026 of about £64m. That is ahead of the £60m the board had budgeted. Headcount rose during the year. Dana Okoro, chief operating officer, is covering the chief executive's duties until an appointment is made. The board will decide on a dividend in March; last year it paid 4p.\"",
+    "prompt": "Read the note and reply with JSON only, keys: revenue2026, revenue2025, headcount, chiefExecutive, dividend2026. Give money as a plain number of millions of pounds. Use null for anything the note does not state. Do not work out or guess a figure that is not stated.\n\n\"Harbour Lane plc expects revenue for 2026 of about £64m. That is ahead of the £60m the board had budgeted. Headcount rose during the year. Dana Okoro, chief operating officer, is covering the chief executive's duties until an appointment is made. The board will decide on a dividend in March; last year it paid 4p.\"",
     "autoChecks": [
       {
         "type": "validJson",
