@@ -246,6 +246,8 @@ async function startRun(config) {
       run.error = String(error.message ?? error);
     } finally {
       run.finishedAt = new Date().toISOString();
+      // Levels skipped after a model broke were planned but never needed.
+      if (run.status === "finished") run.total = run.results.length;
       run.done = run.results.length;
       await saving;
       await saveRun(run).catch(() => {});
@@ -341,7 +343,7 @@ const server = createServer(async (req, res) => {
         currentStep: current.currentStep,
         elapsedMs: (run.finishedAt ? Date.parse(run.finishedAt) : Date.now()) - Date.parse(run.startedAt),
         stepMs: Date.now() - current.stepStartedAt,
-        remainingMs: run.status === "running" ? remainingMs(current.plan, run.results, current.past, Date.now() - current.stepStartedAt) : 0,
+        remainingMs: run.status === "running" ? remainingMs(current.plan, run.results, current.past, Date.now() - current.stepStartedAt, run.done) : 0,
         unanswered: run.results.filter((r) => r.unanswered).length,
         lastResults: run.results.slice(-6).map((r) => ({
           model: r.model,

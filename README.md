@@ -71,7 +71,7 @@ give a local model.
 |---|---|---|
 | **tool-calling** | Picks the right tool, with the right arguments, in the right order, and leaves alone the ones it should not touch | Mechanically. No judgement. |
 | **coding** | Writes a working JavaScript function | The code is executed against unit tests. It passes or it does not. |
-| **limits** (Breaking point) | Four jobs that get harder in steps, to find the level where a model stops coping | Mechanically. No judgement. |
+| **limits** (Breaking point) | Five jobs that keep getting harder, to find the level where a model stops coping | Mechanically. No judgement. |
 | **general** | Reasoning, instruction following, grounding, and writing | Automatic checks where the instruction is mechanically checkable, plus your own blind scoring for the rest |
 
 The other suites have **easy / medium / hard / expert** tiers, so you can see where a model
@@ -105,18 +105,38 @@ every level below.
 
 | Ladder | From | To |
 |---|---|---|
-| **Tool chains** | One lookup | 25 or more linked lookups with failing calls. One level pays refunds, and a payment times out after going through |
-| **Misleading material** | 3 papers | 100 papers with look-alike companies, drafts, corrections and withdrawn corrections |
-| **Details over several messages** | One message | 19 messages with changes of mind and rules that change |
-| **Rules at once** | 10 rules | 150 rules. A level is held at 95% of its rules |
+| **Tool chains** | One lookup | A day's refunds: 90 orders, five extra policy clauses, an amendment to find, and payments that time out after going through |
+| **Misleading material** | 3 papers | 295 papers on five companies, with 210 corrections, withdrawals and withdrawals undone |
+| **Details over several messages** | One message | 24 messages making 396 changes to one order, some pointing back to earlier messages |
+| **Rules at once** | 10 rules | 269 rules, including which paragraph a word goes in and which word comes first |
+| **Working out a hidden rule** | One hidden part | A machine with 20 hidden parts. The model plans its own experiments, then predicts settings it was not allowed to test |
+
+A climb stops once a model misses two levels in a row, so weaker models finish sooner. The upper
+levels are generated from a seed by `lib/ladder-makers.js`. If your model reaches the top, add a
+line to `benchmarks/limits.js` with bigger numbers.
 
 The ladders follow published results on where models slip:
 [small models on tool chains](https://arxiv.org/html/2605.00334v1),
 [distracting context](https://arxiv.org/html/2601.07226),
 [instructions spread over a conversation](https://arxiv.org/pdf/2505.06120) and
 [many instructions at once](https://arxiv.org/pdf/2507.11538). The tasks here are original, and
-`test/limits.test.js` checks that every level can be passed. All levels run whatever
-difficulty you tick.
+`test/limits.test.js` and `test/ladder-makers.test.js` solve every level a second way to show it can
+be passed. The suite ignores the difficulty you tick.
+
+### Effectiveness and efficiency
+
+These are reported side by side and never blended into one number, because which matters more
+depends on the job.
+
+- **Effectiveness:** the share of answers that were right, or the highest level held. Running out of
+  time (10 minutes, or 30 for a built page) or using up the context counts as a failure.
+- **Efficiency:** time and tokens for each right answer, counting everything the model spent on
+  wrong and unfinished answers too. On the ladders it is measured only on the levels every model
+  held, so a model is not penalised for climbing further.
+
+For each answer that never arrived, the report says why: whether the model was still thinking, part
+way through its answer or repeating itself. An error, such as Ollama stopping, is listed but left out
+of the score. The report also says when a model seems to think although thinking was switched off.
 
 ### How sure is the score?
 
@@ -139,6 +159,7 @@ you try the pages side by side with model names hidden and answer yes/no questio
 up to three times. First shot and after fixing are scored separately.
 
 Pages run in a sandboxed frame with no network, no access to the app and no access to files.
+Saved storage and pop-up boxes are replaced with stand-ins, so a page that relies on them still works.
 Read a page's code before running it anywhere outside this app.
 
 ### A test from your own examples

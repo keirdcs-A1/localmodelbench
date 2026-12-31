@@ -118,11 +118,12 @@
     <div class="card">
       <h2>Try what they built</h2>
       <p class="hint">Answer the yes/no questions under each page. Model names stay hidden until every page for a task is marked, and a fix round needs those marks first. Each page runs in a sealed
-        box with no access to the internet, your files or this app. Click inside a page before using the keyboard.</p>
+        box with no access to the internet, your files or this app, and anything it saves is forgotten when you leave. Click inside a page before using the keyboard.</p>
       <div class="run-settings">
         <label><span>Task</span><select id="build-case"></select></label>
         <label class="check"><input type="checkbox" id="fix-with-marks"><span>Also send my "no" answers back</span></label>
         <button class="ghost" type="button" id="fix-round">Fix round: send problems back</button>
+        <span class="muted" id="build-progress"></span>
         <span class="muted" id="fix-status"></span>
       </div>
     </div>

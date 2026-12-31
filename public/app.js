@@ -125,6 +125,7 @@ function updateEstimate() {
   let steps = 0;
   let ms = 0;
   let timed = true;
+  const climbing = picked("batteries").some((b) => state.suiteMeta[b]?.kind === "ladder");
   for (const battery of picked("batteries")) {
     const kind = state.suiteMeta[battery]?.kind;
     const count = answers(battery);
@@ -139,7 +140,7 @@ function updateEstimate() {
   }
   state.plan = { steps, ms, timed: timed && picked("models").every((m) => state.timings[m]) };
   $("#estimate").textContent = steps
-    ? `${steps} answers, about ${duration(state.plan.ms)}${state.plan.timed ? " going by your past runs" : " as a rough guess"}.`
+    ? `${climbing ? "Up to " : ""}${steps} answers, about ${duration(state.plan.ms)}${state.plan.timed ? " going by your past runs" : " as a rough guess"}.`
     : "Pick at least one of each.";
   $("#start").disabled = steps === 0;
 }
@@ -151,7 +152,7 @@ function confirmBigRun() {
   if (picked("efforts").some((e) => e !== "off")) why.push('reasoning effort other than "off", which lets some models think for minutes per answer');
   if (picked("efforts").length > 1) why.push(`${picked("efforts").length} effort settings, each repeating every question`);
   if (Number($("#repetitions").value) > 1) why.push(`${$("#repetitions").value} repetitions`);
-  if (picked("batteries").some((b) => state.suiteMeta[b]?.kind === "ladder")) why.push("the Breaking point suite, which runs every level");
+  if (picked("batteries").some((b) => state.suiteMeta[b]?.kind === "ladder")) why.push("the Breaking point suite, which keeps climbing until a model breaks");
   if ($("#rewordings").checked) why.push("asking in other words too");
   return confirm(`This is a big run: ${state.plan.steps} answers, about ${duration(state.plan.ms)}.\n\nWhat makes it long: ${why.join("; ")}.\n\nYou can press Stop at any point and keep what is done. Start it?`);
 }
@@ -338,7 +339,7 @@ function ladderCard(battery, rows) {
   const several = new Set(entries.map((e) => e.effort)).size > 1;
   const card = el("div", { className: "card" },
     el("h2", { textContent: state.suiteMeta[battery]?.label ?? battery }),
-    el("p", { className: "hint", textContent: "Each job gets harder in steps. A model holds a level when it passed every attempt there and at every level below. Marked mechanically." }));
+    el("p", { className: "hint", textContent: "Each job gets harder in steps. A model holds a level when it passed every attempt there and at every level below, and its climb stops after two missed levels in a row. Marked mechanically. Time and tokens are for the levels every model held, so nobody is penalised for climbing further." }));
   for (const key of new Set(entries.map((e) => e.ladder))) {
     const climbers = entries.filter((e) => e.ladder === key).sort((a, b) => b.holds - a.holds);
     const labels = climbers.reduce((most, e) => (e.levels.length > most.length ? e.levels : most), []);
@@ -346,20 +347,32 @@ function ladderCard(battery, rows) {
     for (const e of climbers) {
       tbody.append(el("tr", {},
         el("td", { textContent: `${e.model}${several ? ` · ${e.effort}` : ""}` }),
-        el("td", { className: "nowrap" }, el("strong", { textContent: `${e.holds} of ${e.levels.length}` })),
+        el("td", { className: "nowrap" }, el("strong", { textContent: `${e.holds} of ${e.top}` })),
+        el("td", { className: "nowrap", textContent: e.shared?.levels ? duration(e.shared.ms) : "—" }),
+        el("td", { className: "nowrap", textContent: e.shared?.levels ? whole(e.shared.tokens) : "—" }),
         ...labels.map(({ level }) => {
           const l = e.levels.find((x) => x.level === level);
           if (!l) return el("td", { textContent: "—" });
           const ok = l.passed === l.attempts;
-          const text = l.attempts > 1 ? `${l.passed}/${l.attempts}` : ok ? "pass" : pct(l.score);
+          if (!l.attempts) return el("td", {}, el("span", { className: "pill warning", textContent: "error" }));
+          const text = l.unfinished ? `${l.passed}/${l.attempts}, ${l.unfinished} unfinished` : l.attempts > 1 ? `${l.passed}/${l.attempts}` : ok ? "pass" : pct(l.score);
           return el("td", {}, el("span", { className: ok ? "pill good" : l.passed ? "pill warning" : "pill critical", textContent: `${ok ? "✓" : "✕"} ${text}` }));
         })));
     }
     card.append(el("h3", { textContent: climbers[0].label }), el("div", { className: "tablewrap" }, el("table", { className: "ladder" },
-      el("thead", {}, el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: "Holds to" }),
+      el("thead", {}, el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: "Holds to" }), el("th", { textContent: "Time" }), el("th", { textContent: "Tokens" }),
         ...labels.map((l) => el("th", {}, `Level ${l.level}`, el("span", { className: "meta", textContent: l.label }))))), tbody)));
   }
+  card.append(...unfinishedList(battery, rows));
   return card;
+}
+
+const whole = (n) => (n ? Math.round(n).toLocaleString("en-GB") : "—");
+
+/** Why answers never arrived, so a timeout is not mistaken for a wrong answer. */
+function unfinishedList(battery, rows) {
+  const items = rows.flatMap((s) => (s.byBattery[battery].unfinished ?? []).map((u) => `${s.model}, ${u.caseId}, attempt ${u.repeat}: ${u.why}`));
+  return items.length ? [el("details", {}, el("summary", { textContent: `Why ${items.length} answer${items.length === 1 ? "" : "s"} never finished` }), el("ul", {}, ...items.map((t) => el("li", { textContent: t }))))] : [];
 }
 
 async function renderScoreboard() {
@@ -407,9 +420,9 @@ async function renderScoreboard() {
     }
 
     const isBuild = state.suiteMeta[battery]?.kind === "build";
-    const head = el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: isBuild ? "First shot" : "Overall" }));
+    const head = el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: isBuild ? "First shot" : "Effectiveness" }));
     if (isBuild) head.append(el("th", { textContent: "After fixing" }));
-    head.append(el("th", { textContent: "Likely range" }), el("th", { textContent: "Passed every time" }));
+    head.append(el("th", { textContent: "Efficiency, per right answer" }), el("th", { textContent: "Likely range" }), el("th", { textContent: "Passed every time" }));
     for (const tier of tiers) head.append(el("th", { textContent: tier }));
     for (const effort of efforts) head.append(el("th", { className: "num", textContent: `${effort} tok/s` }));
     head.append(el("th", { textContent: "Flags" }));
@@ -420,7 +433,8 @@ async function renderScoreboard() {
       const b = s.byBattery[battery];
       const tr = el("tr", {}, el("td", { textContent: s.model }), el("td", {}, meter(b.score)));
       if (isBuild) tr.append(el("td", {}, meter(b.fixedScore)));
-      tr.append(el("td", { className: "nowrap", textContent: b.range ? `${Math.round(b.range[0] * 100)} to ${pct(b.range[1])}` : "—" }),
+      tr.append(el("td", { className: "nowrap", textContent: b.msPerRight ? `${duration(b.msPerRight)}, ${whole(b.tokensPerRight)} tokens` : "—" }),
+        el("td", { className: "nowrap", textContent: b.range ? `${Math.round(b.range[0] * 100)} to ${pct(b.range[1])}` : "—" }),
         el("td", { className: "nowrap", textContent: b.questions ? `${b.everyTime} of ${b.questions}` : "—" }));
       for (const tier of tiers) tr.append(el("td", {}, meter(b.byTier[tier])));
       for (const effort of efforts) {
@@ -434,7 +448,7 @@ async function renderScoreboard() {
       if (batteryGates.length) flags.append(el("span", { className: "pill critical", textContent: `✕ ${batteryGates.length} gate` }));
       if (b.unsure) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.unsure} unsure` }));
       if (b.pendingHumanScores) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.pendingHumanScores} unmarked` }));
-      if (b.unanswered) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.unanswered} of ${b.cases} unanswered` }));
+      if (b.unanswered) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.unanswered} of ${b.cases} never finished` }));
       // Neutral, not green: "no rules broken" is not the same as "scored well".
       if (!flags.childNodes.length) flags.append(el("span", { className: "pill", textContent: "no flags" }));
       tr.append(flags);
@@ -463,6 +477,7 @@ async function renderScoreboard() {
       card.append(el("details", {}, el("summary", { textContent: "Break down by what is being tested" }),
         el("div", { className: "tablewrap" }, el("table", {}, el("thead", {}, catHead), catBody))));
     }
+    card.append(...unfinishedList(battery, rows));
     body.append(card);
   }
 
@@ -473,7 +488,7 @@ async function renderScoreboard() {
     const unanswered = isUnanswered(r);
     const human = unanswered ? undefined : humanScore(data.humanScores, r);
     const shown = r.finalScore;
-    const notes = unanswered ? [r.failed ? "Unanswered" : "Unanswered (length limit)"] : [];
+    const notes = unanswered ? [r.failed ? "Never finished" : "Never finished (used up its context)"] : [];
     if (r.error) notes.push(r.error);
     if (!unanswered && r.requirements) notes.push(r.requirements.filter((q) => !q.pass).map((q) => `${q.label}${q.detail ? ` (${q.detail})` : ""}`).join("; "));
     if (r.detail?.length) notes.push(`${r.passed}/${r.total} tests`);

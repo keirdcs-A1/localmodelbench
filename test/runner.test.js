@@ -430,7 +430,7 @@ test("executePlan separates failures and truncated reasoning from usable answers
   assert.equal(partial.reply, "partial answer");
 });
 
-test("summarise excludes unanswered attempts from every average and human scoring", () => {
+test("running out of room counts as a failure, an error does not, and neither affects speeds", () => {
   const row = {
     model: "stub", battery: "general", tier: "easy", effort: "default", category: "writing",
     score: 0, tokensPerSecond: 99, wallMs: 99, loadMs: 99, totalMs: 99, completionTokens: 99,
@@ -447,15 +447,16 @@ test("summarise excludes unanswered attempts from every average and human scorin
   assert.equal(suite.cases, 4);
   assert.equal(suite.unanswered, 3);
   assert.equal(suite.pendingHumanScores, 1);
-  assert.equal(suite.score, 1);
-  assert.equal(suite.byTier.easy, 1);
-  assert.equal(suite.byCategory.writing, 1);
+  assert.equal(suite.ranOut, 2);
+  assert.equal(suite.score, 0.3333);
+  assert.equal(suite.byTier.easy, 0.3333);
+  assert.equal(suite.byCategory.writing, 0.3333);
   assert.deepEqual(suite.byEffort.default, {
-    score: 1, tokensPerSecond: 2, medianMs: 3, loadMs: 4, totalMs: 5, completionTokens: 6,
+    score: 0.3333, tokensPerSecond: 2, medianMs: 3, loadMs: 4, totalMs: 5, completionTokens: 6,
   });
   assert.equal(summary.tokensPerSecond, 2);
   assert.equal(summary.loadMs, 4);
-  assert.equal(summary.byBattery.coding.score, null);
+  assert.equal(summary.byBattery.coding.score, 0);
   assert.equal(summary.byBattery.coding.unanswered, 1);
 });
 
@@ -467,7 +468,7 @@ test("a length-limited tool call and a genuine wrong answer still count", () => 
     { ...row, toolsCalled: [], score: 1 },
   ]);
   assert.equal(summary.byBattery["tool-calling"].unanswered, 1);
-  assert.equal(summary.byBattery["tool-calling"].score, 0.5);
+  assert.equal(summary.byBattery["tool-calling"].score, 0.3333);
 });
 
 test("length stops without code or tool calls cannot earn points for restraint", async () => {
