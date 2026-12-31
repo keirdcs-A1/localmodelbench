@@ -128,8 +128,9 @@ be passed. The suite ignores the difficulty you tick.
 These are reported side by side and never blended into one number, because which matters more
 depends on the job.
 
-- **Effectiveness:** the share of answers that were right, or the highest level held. Running out of
-  time (10 minutes, or 30 for a built page) or using up the context counts as a failure.
+- **Effectiveness:** the share of answers that were right, or the highest level held. Filling
+  the whole context without finishing counts as a failure. That limit is the same on every
+  computer. A 30 minute limit sits behind it, for an answer that hangs.
 - **Efficiency:** time and tokens for each right answer, counting everything the model spent on
   wrong and unfinished answers too. On the ladders it is measured only on the levels every model
   held, so a model is not penalised for climbing further.

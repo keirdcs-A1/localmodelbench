@@ -270,7 +270,7 @@ async function pollStatus() {
       ? `${duration(status.elapsedMs)} so far · roughly ${duration(status.remainingMs)} left`
       : `Took ${duration(status.elapsedMs)}`;
     $("#progress-step").textContent = running && step
-      ? `This answer has taken ${duration(status.stepMs)}. A request is given up after 10 minutes.${status.unanswered ? ` ${status.unanswered} unanswered so far.` : ""}`
+      ? `This answer has taken ${duration(status.stepMs)}. It is stopped when it fills its context, or after 30 minutes at most.${status.unanswered ? ` ${status.unanswered} unanswered so far.` : ""}`
       : "";
     $("#progress-text").textContent = status.status === "running"
       ? `${status.done} of ${status.total} · currently ${step ? `${step.model} · ${state.suiteMeta[step.battery]?.label ?? step.battery} · ${step.caseId} · ${step.effort}${step.repetitions > 1 ? ` · repeat ${step.repeat}/${step.repetitions}` : ""}` : "finishing"}`

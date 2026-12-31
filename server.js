@@ -33,8 +33,8 @@ import { saveJsonSuite, deleteJsonSuite } from "./lib/suites.js";
 import { judge, releaseAssessor, summariseMarks } from "./lib/assessor.js";
 import { buildReport } from "./lib/report.js";
 import { timePerModel, remainingMs } from "./lib/progress.js";
-import { chat } from "./lib/ollama.js";
-import { extractHtml, fixMessages, latest, BUILD_TIMEOUT_MS, MAX_FIX_ROUNDS } from "./lib/build.js";
+import { ANSWER_TIMEOUT_MS, chat } from "./lib/ollama.js";
+import { extractHtml, fixMessages, latest, MAX_FIX_ROUNDS } from "./lib/build.js";
 import { draftTest } from "./lib/draft.js";
 import { saveRun, loadRun, listRuns, loadHumanScores, saveHumanScore, reconcileStaleRuns } from "./lib/store.js";
 
@@ -125,7 +125,7 @@ function startFixes(run, requests) {
     for (const { result, errors, failed } of requests) {
       try {
         const res = await chat({ model: result.model, messages: fixMessages(result.prompt, latest(result).html, errors, failed),
-          effort: result.effort, numCtx: run.config.numCtx, timeoutMs: BUILD_TIMEOUT_MS });
+          effort: result.effort, numCtx: run.config.numCtx, timeoutMs: ANSWER_TIMEOUT_MS });
         const html = extractHtml(res.content);
         if (!html) throw new Error("no web page found in the reply");
         (result.fixes ??= []).push({ html, errors, failed });

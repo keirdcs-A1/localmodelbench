@@ -75,3 +75,24 @@ test("costs on a ladder are compared on the levels both models held", () => {
   assert.deepEqual(shared.far, { levels: 2, ms: 3000, tokens: 20 });
   assert.deepEqual(shared.near, { levels: 2, ms: 1200, tokens: 20 });
 });
+
+test("tokens are the limit on every answer, so a slow computer is not marked down", async () => {
+  const bodies = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (req.url === "/api/chat") bodies.push(JSON.parse(body));
+    res.end(JSON.stringify({ message: { content: "x" }, done: true }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const before = process.env.OLLAMA_HOST;
+  process.env.OLLAMA_HOST = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const plan = buildPlan({ models: ["m"], batteries: ["limits"], tiers: ["easy"], efforts: ["off"], numCtx: 16384 });
+    await executePlan([plan.find((s) => s.caseId === "rules-1"), plan.find((s) => s.caseId === "rules-6")]);
+  } finally {
+    process.env.OLLAMA_HOST = before;
+    server.close();
+  }
+  assert.deepEqual(bodies.map((b) => b.options.num_predict), [16384, 32768]);
+});
