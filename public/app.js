@@ -64,7 +64,6 @@ const state = {
   suiteMeta: {},
   poll: null,
   currentRunId: null,
-  timings: {},
   plan: { steps: 0, ms: 0 },
   detail: null,
 };
@@ -113,54 +112,44 @@ function checkbox(group, value, label, meta, checked) {
 
 const picked = (group) => [...document.querySelectorAll(`input[data-group="${group}"]:checked`)].map((i) => i.value);
 
-function updateEstimate() {
-  const models = picked("models").length;
-  const tiers = picked("tiers");
-  const efforts = picked("efforts").length;
-  const repetitions = Number($("#repetitions").value || 1);
-  // Answers one model gives in one suite. Ladders run every level.
-  const answers = (battery) => (state.benchmarks[battery] ?? [])
-    .filter((c) => state.suiteMeta[battery]?.kind === "ladder" || tiers.includes(c.tier))
-    .reduce((sum, c) => sum + ($("#rewordings").checked ? c.wordings : 1), 0) * efforts * repetitions;
-  let steps = 0;
-  let ms = 0;
-  let timed = true;
-  const climbing = picked("batteries").some((b) => state.suiteMeta[b]?.kind === "ladder");
-  for (const battery of picked("batteries")) {
-    const kind = state.suiteMeta[battery]?.kind;
-    const count = answers(battery);
-    steps += count * models;
-    if (count && (kind === "build" || kind === "ladder")) timed = false;
-    for (const m of picked("models")) {
-      // 30 seconds is the guess for a model never timed here. A web page gets 5
-      // minutes, and a ladder level three times a normal answer.
-      const usual = state.timings[m] ?? 30000;
-      ms += count * (kind === "build" ? 300000 : kind === "ladder" ? usual * 3 : usual);
-    }
-  }
-  state.plan = { steps, ms, timed: timed && picked("models").every((m) => state.timings[m]) };
-  $("#estimate").textContent = steps
-    ? `${climbing ? "Up to " : ""}${steps} answers, about ${duration(state.plan.ms)}${state.plan.timed ? " going by your past runs" : " as a rough guess"}.`
+/** "about 20 minutes", or "between 1 and 3 hours" when it depends how far a climb gets. */
+const span = ({ low, high }) => (high - low < Math.max(120000, high * 0.2) ? `about ${duration(high)}` : `between ${duration(low)} and ${duration(high)}`);
+
+/** Everything picked on the Run tab. */
+const chosenRun = () => ({
+  models: picked("models"), batteries: picked("batteries"), tiers: picked("tiers"), efforts: picked("efforts"),
+  repetitions: Number($("#repetitions").value || 1), rewordings: $("#rewordings").checked,
+});
+
+let asked = 0;
+async function updateEstimate() {
+  const mine = (asked += 1);
+  const run = chosenRun();
+  const climbing = run.batteries.some((b) => state.suiteMeta[b]?.kind === "ladder");
+  const plan = await api("/api/estimate", post(run)).catch(() => null);
+  if (mine !== asked) return; // something else was ticked while we waited
+  state.plan = plan;
+  $("#estimate").textContent = plan?.steps
+    ? `${climbing ? "Up to " : ""}${plan.steps} answers, ${span(plan)}${climbing ? ", depending on how far each model climbs" : ""}. ${plan.known ? "This goes by your past runs." : "This is a rough guess until each model has been timed."}`
     : "Pick at least one of each.";
-  $("#start").disabled = steps === 0;
+  $("#start").disabled = !plan?.steps;
 }
 
 /** Ask before starting a run that will tie the computer up for a long while. */
 function confirmBigRun() {
-  if (state.plan.ms < 20 * 60000) return true;
+  if (!state.plan || state.plan.high < 20 * 60000) return true;
   const why = [`${picked("models").length} models`];
   if (picked("efforts").some((e) => e !== "off")) why.push('reasoning effort other than "off", which lets some models think for minutes per answer');
   if (picked("efforts").length > 1) why.push(`${picked("efforts").length} effort settings, each repeating every question`);
   if (Number($("#repetitions").value) > 1) why.push(`${$("#repetitions").value} repetitions`);
   if (picked("batteries").some((b) => state.suiteMeta[b]?.kind === "ladder")) why.push("the Breaking point suite, which keeps climbing until a model breaks");
   if ($("#rewordings").checked) why.push("asking in other words too");
-  return confirm(`This is a big run: ${state.plan.steps} answers, about ${duration(state.plan.ms)}.\n\nWhat makes it long: ${why.join("; ")}.\n\nYou can press Stop at any point and keep what is done. Start it?`);
+  return confirm(`This is a big run: ${state.plan.steps} answers, ${span(state.plan)}.\n\nWhat makes it long: ${why.join("; ")}.\n\nYou can press Stop at any point and keep what is done. Start it?`);
 }
 $("#repetitions").addEventListener("change", updateEstimate);
 $("#rewordings").addEventListener("change", updateEstimate);
 
 async function loadModels() {
-  state.timings = await api("/api/timings").catch(() => ({}));
   const data = await api("/api/models");
   $("#host").textContent = data.ok ? `Ollama at ${data.host}` : `Ollama unreachable at ${data.host}`;
   state.models = data.models ?? [];
@@ -229,15 +218,7 @@ async function loadBenchmarks() {
 }
 
 $("#start").addEventListener("click", async () => {
-  const config = {
-    models: picked("models"),
-    batteries: picked("batteries"),
-    tiers: picked("tiers"),
-    efforts: picked("efforts"),
-    numCtx: Number($("#num-ctx").value),
-    repetitions: Number($("#repetitions").value),
-    rewordings: $("#rewordings").checked,
-  };
+  const config = { ...chosenRun(), numCtx: Number($("#num-ctx").value) };
   if (!confirmBigRun()) return;
   try {
     const run = await api("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(config) });
@@ -267,7 +248,7 @@ async function pollStatus() {
     const step = status.currentStep;
     const running = status.status === "running";
     $("#progress-times").textContent = running
-      ? `${duration(status.elapsedMs)} so far · roughly ${duration(status.remainingMs)} left`
+      ? `${duration(status.elapsedMs)} so far · ${span(status.remaining)} left`
       : `Took ${duration(status.elapsedMs)}`;
     $("#progress-step").textContent = running && step
       ? `This answer has taken ${duration(status.stepMs)}. It is stopped when it fills its context, or after 30 minutes at most.${status.unanswered ? ` ${status.unanswered} unanswered so far.` : ""}`
@@ -297,7 +278,6 @@ async function pollStatus() {
       $("#cancel").hidden = true;
       $("#cancel").disabled = false;
       state.currentRunId = status.id;
-      state.timings = await api("/api/timings").catch(() => state.timings);
       updateEstimate();
       await loadRuns();
       showTab("scoreboard");

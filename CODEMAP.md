@@ -27,7 +27,7 @@ Private files are left out. December 2026 additions were added by hand.
 | `assessor.js` | 120 | Marks written answers against yes/no criteria. | `judge`, `summariseMarks` |
 | `build.js` | 30 | Asking for a web page and asking for a fix. | `extractHtml`, `fixMessages`, `latest` |
 | `draft.js` | 40 | Drafts a writing test from examples. | `draftTest` |
-| `progress.js` | 40 | How long a run has left. | `median`, `timePerModel`, `remainingMs` |
+| `progress.js` | 40 | How long a run has left. | `median`, `timing`, `timeLeft` |
 | `paths.js` | 25 | Where saved runs and your own tests live. | `RESULTS_DIR`, `SUITES_DIR` |
 | `stats.js` | 40 | Likely ranges and too-close-to-call. | `scoreRange`, `tooClose`, `PASS` |
 | `ladder-world.js` | 195 | Fake stationery wholesaler for the tool-chain ladder. | `LADDER_TOOLS`, `LADDER_SYSTEM`, `createWorld` |
