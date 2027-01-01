@@ -20,7 +20,8 @@ A local scoreboard for local models: finds every model in Ollama, runs it throug
 | `lib/progress.js` | How long a run has left |
 | `lib/stats.js` | Likely ranges and whether two models are too close to call |
 | `benchmarks/limits.js`, `lib/ladder-makers.js`, `lib/ladder-world.js` | Breaking point suite: five ladders, the generators for the upper levels, and the fake wholesaler the tool chains use |
-| `lib/unfinished.js` | Why an answer never arrived, and whether that counts as a failure |
+| `lib/unfinished.js` | The token limit for one attempt, why an answer never arrived, and whether that counts as a failure |
+| `lib/calculate.js` | The calculator the refund jobs can use |
 | `lib/build.js`, `public/builds.js`, `benchmarks/build.js` | Build suite: pages, fix rounds, sealed frames |
 | `lib/draft.js` | Drafts a writing test from examples |
 | `lib/assessor.js`, `lib/report.js`, `lib/paths.js` | Yes/no marking by an assessor, the one-page report, and where data is saved |

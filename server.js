@@ -27,8 +27,7 @@ import {
   LOCAL_SUITE_ERRORS,
   TIERS,
   EFFORTS,
-  USING_LOCAL,
-} from "./lib/runner.js";
+  USING_LOCAL, findSaved, isUnanswered } from "./lib/runner.js";
 import { saveJsonSuite, deleteJsonSuite } from "./lib/suites.js";
 import { judge, releaseAssessor, summariseMarks } from "./lib/assessor.js";
 import { buildReport } from "./lib/report.js";
@@ -69,18 +68,30 @@ function refusal(req) {
   return null;
 }
 
-/** Timings from the ten newest saved runs, newest first. Kept until a run starts or ends. */
-let pastTimings = null;
-function loadTimings() {
-  pastTimings ??= (async () => {
+/** Answers from the fifteen newest saved runs, newest first. Kept until a run starts or ends. */
+let pastRuns = null;
+function loadPast() {
+  pastRuns ??= (async () => {
     const runs = [];
-    for (const { id } of (await listRuns({ activeRunId: current?.run?.id })).slice(0, 10)) {
+    for (const { id } of (await listRuns({ activeRunId: current?.run?.id })).slice(0, 15)) {
       const run = await loadRun(id, { activeRunId: current?.run?.id });
-      runs.push((run?.results ?? []).filter((r) => whyUnfinished(r, r.unanswered || r.failed) !== "error").map(timing));
+      if (id !== current?.run?.id || run?.status !== "running") runs.push((run?.results ?? []).map((r) => ({ ...r, runId: r.runId ?? id })));
     }
     return runs;
   })().catch(() => []);
-  return pastTimings;
+  return pastRuns;
+}
+const timingsOf = (runs) => runs.map((rows) => rows.filter((r) => whyUnfinished(r, isUnanswered(r)) !== "error").map(timing));
+
+/** A plan, with the saved answers it can use and the steps they cover marked. */
+async function planRun(config) {
+  const plan = buildPlan(config);
+  const digests = Object.fromEntries((await listModels().catch(() => [])).map((m) => [m.name, m.digest]));
+  const runs = await loadPast();
+  const saved = findSaved(plan, runs, digests);
+  if (config.reuse) for (const step of saved.keys()) step.reused = true;
+  for (const step of plan) if (digests[step.model]) step.digest = digests[step.model];
+  return { plan, runs, saved };
 }
 
 /** Answers in a run that still need a judgement, with any that must stay on this computer removed. */
@@ -219,6 +230,7 @@ function readConfig(body) {
     efforts: (body.efforts ?? []).filter((e) => EFFORTS.includes(e)),
     repetitions,
     rewordings: body.rewordings === true,
+    reuse: body.reuse === true,
     numCtx,
   };
   if (!config.models.length || !config.batteries.length || !config.tiers.length || !config.efforts.length) {
@@ -234,7 +246,8 @@ function readConfig(body) {
 }
 
 async function startRun(config) {
-  const plan = buildPlan(config);
+  pastRuns = null;
+  const { plan, runs, saved } = await planRun(config);
   const run = {
     id: `run-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 6)}`,
     startedAt: new Date().toISOString(),
@@ -245,8 +258,7 @@ async function startRun(config) {
     done: 0,
     results: [],
   };
-  pastTimings = null;
-  const past = await loadTimings();
+  const past = timingsOf(runs);
   current = { run, plan, past, cancelled: false, currentStep: plan[0] ?? null, stepStartedAt: Date.now() };
   await saveRun(run);
 
@@ -258,6 +270,7 @@ async function startRun(config) {
     try {
       const results = await executePlan(plan, {
         shouldStop: () => current?.cancelled,
+        saved: config.reuse ? saved : undefined,
         onProgress: ({ index, record, step }) => {
           record.runId = run.id;
           run.done = index;
@@ -282,7 +295,7 @@ async function startRun(config) {
       run.done = run.results.length;
       await saving;
       await saveRun(run).catch(() => {});
-      pastTimings = null;
+      pastRuns = null;
     }
   })();
 
@@ -383,10 +396,9 @@ const server = createServer(async (req, res) => {
     if (route === "/api/estimate" && req.method === "POST") {
       const { config, error } = readConfig(await readBody(req));
       if (error) return json(res, 400, { error });
-      const plan = buildPlan(config);
-      const runs = await loadTimings();
+      const { plan, runs, saved } = await planRun(config);
       const known = config.models.every((m) => runs.some((rows) => rows.some((r) => r.model === m)));
-      return json(res, 200, { steps: plan.length, known, ...timeLeft(plan, [[], ...runs]) });
+      return json(res, 200, { steps: plan.length, saved: saved.size, known, ...timeLeft(plan, [[], ...timingsOf(runs)]) });
     }
 
     if (route === "/api/runs") return json(res, 200, await listRuns({ activeRunId: current?.run?.id }));
@@ -396,7 +408,7 @@ const server = createServer(async (req, res) => {
       const run = id ? await loadRun(id, { activeRunId: current?.run?.id }) : current?.run ?? null;
       if (!run) return json(res, 404, { error: "run not found" });
       const humanScores = await loadHumanScores();
-      const marked = { ...run, results: (run.results ?? []).map((r) => ({ ...r, finalScore: finalScore(r, humanScores) })) };
+      const marked = { ...run, results: (run.results ?? []).map((r) => ({ ...r, unanswered: isUnanswered(r), finalScore: finalScore(r, humanScores) })) };
       return json(res, 200, { run: marked, summary: summarise(run.results || [], humanScores), humanScores, agreement: assessorAgreement(run.results ?? [], humanScores) });
     }
 

@@ -32,7 +32,8 @@ Private files are left out. December 2026 additions were added by hand.
 | `stats.js` | 40 | Likely ranges and too-close-to-call. | `scoreRange`, `tooClose`, `PASS` |
 | `ladder-world.js` | 195 | Fake stationery wholesaler for the tool-chain ladder. | `LADDER_TOOLS`, `LADDER_SYSTEM`, `createWorld` |
 | `ladder-makers.js` | 390 | Generates the upper ladder levels from a seed. | `random`, `chooser`, `hiddenRule`, `refundDay`, `longOrder`, `correctedPapers`, `placedRules` +2 more |
-| `unfinished.js` | 50 | Why an answer never arrived. | `cutOff`, `whyUnfinished`, `explain` |
+| `calculate.js` | 42 | A safe calculator for the refund jobs. | `calculate` |
+| `unfinished.js` | 65 | Why an answer never arrived. | `cutOff`, `whyUnfinished`, `explain` |
 | `report.js` | 180 | The one-page "which model for which job" report. | `buildReport` |
 | `fixtures.js` | 221 | Self-contained fake tools for the tool-calling battery. | `TODAY`, `TOMORROW`, `TOOL_SCHEMAS`, `executeTool`, `KNOWN_TOOLS` +1 more |
 | `fixtures.local.js` | 143 | PERSONAL FIXTURES — Keir's version. | `TODAY`, `TOMORROW`, `YESTERDAY`, `TOOL_SCHEMAS`, `executeTool` +2 more |

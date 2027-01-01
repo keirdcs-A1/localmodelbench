@@ -128,9 +128,10 @@ be passed. The suite ignores the difficulty you tick.
 These are reported side by side and never blended into one number, because which matters more
 depends on the job.
 
-- **Effectiveness:** the share of answers that were right, or the highest level held. Filling
-  the whole context without finishing counts as a failure. That limit is the same on every
-  computer. A 30 minute limit sits behind it, for an answer that hangs.
+- **Effectiveness:** the share of answers that were right, or the highest level held. Reaching
+  a limit without finishing counts as a failure: the context size for one answer, or 32,768 tokens
+  in total for one attempt at a Breaking point level. Those are the same on every computer. A 30
+  minute limit sits behind them, for an answer that hangs.
 - **Efficiency:** time and tokens for each right answer, counting everything the model spent on
   wrong and unfinished answers too. On the ladders it is measured only on the levels every model
   held, so a model is not penalised for climbing further.
@@ -138,6 +139,19 @@ depends on the job.
 For each answer that never arrived, the report says why: whether the model was still thinking, part
 way through its answer or repeating itself. An error, such as Ollama stopping, is listed but left out
 of the score. The report also says when a model seems to think although thinking was switched off.
+
+### Untrue claims
+
+After a refund job the model says how much it paid, and after a hidden rule it says how many of its
+own tests its rule explains. Both are checked against what happened and reported separately from
+the levels, because a model that wrongly says "I checked this" is a different risk from one that
+gets an answer wrong.
+
+### Comparing with an earlier run
+
+Tick **Reuse saved answers** on the Run tab to copy answers to identical questions from earlier runs
+instead of asking again, so a new model can be added to a comparison without repeating the others.
+An answer is copied only if the model, question, marking, seed, effort and context size all match.
 
 ### How sure is the score?
 

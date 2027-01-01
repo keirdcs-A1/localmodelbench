@@ -42,6 +42,7 @@ const resultKey = (r) => `${r.runId ? `${r.runId}|` : ""}${r.model}|${r.battery}
 const humanScore = (scores, r) => {
   const current = scores[resultKey(r)];
   if (typeof current === "number") return current;
+  if (r.reusedFrom) return humanScore(scores, { ...r, runId: r.reusedFrom, reusedFrom: null });
   if (r.runId) return undefined;
   const legacy = scores[`${r.model}|${r.battery}|${r.caseId}|${r.effort}`];
   return typeof legacy === "number" ? legacy : undefined;
@@ -118,7 +119,7 @@ const span = ({ low, high }) => (high - low < Math.max(120000, high * 0.2) ? `ab
 /** Everything picked on the Run tab. */
 const chosenRun = () => ({
   models: picked("models"), batteries: picked("batteries"), tiers: picked("tiers"), efforts: picked("efforts"),
-  repetitions: Number($("#repetitions").value || 1), rewordings: $("#rewordings").checked,
+  repetitions: Number($("#repetitions").value || 1), rewordings: $("#rewordings").checked, reuse: $("#reuse").checked,
 });
 
 let asked = 0;
@@ -130,7 +131,7 @@ async function updateEstimate() {
   if (mine !== asked) return; // something else was ticked while we waited
   state.plan = plan;
   $("#estimate").textContent = plan?.steps
-    ? `${climbing ? "Up to " : ""}${plan.steps} answers, ${span(plan)}${climbing ? ", depending on how far each model climbs" : ""}. ${plan.known ? "This goes by your past runs." : "This is a rough guess until each model has been timed."}`
+    ? `${climbing ? "Up to " : ""}${plan.steps} answers, ${span(plan)}${climbing ? ", depending on how far each model climbs" : ""}. ${plan.known ? "This goes by your past runs." : "This is a rough guess until each model has been timed."}${plan.saved ? ` ${run.reuse ? `${plan.saved} will be copied from earlier runs.` : `${plan.saved} of them are already saved. Tick "Reuse saved answers" to skip those.`}` : ""}`
     : "Pick at least one of each.";
   $("#start").disabled = !plan?.steps;
 }
@@ -148,6 +149,7 @@ function confirmBigRun() {
 }
 $("#repetitions").addEventListener("change", updateEstimate);
 $("#rewordings").addEventListener("change", updateEstimate);
+$("#reuse").addEventListener("change", updateEstimate);
 
 async function loadModels() {
   const data = await api("/api/models");
@@ -251,7 +253,7 @@ async function pollStatus() {
       ? `${duration(status.elapsedMs)} so far · ${span(status.remaining)} left`
       : `Took ${duration(status.elapsedMs)}`;
     $("#progress-step").textContent = running && step
-      ? `This answer has taken ${duration(status.stepMs)}. It is stopped when it fills its context, or after 30 minutes at most.${status.unanswered ? ` ${status.unanswered} unanswered so far.` : ""}`
+      ? `This answer has taken ${duration(status.stepMs)}. Each answer has a limit on how much can be written, and 30 minutes at most.${status.unanswered ? ` ${status.unanswered} unanswered so far.` : ""}`
       : "";
     $("#progress-text").textContent = status.status === "running"
       ? `${status.done} of ${status.total} · currently ${step ? `${step.model} · ${state.suiteMeta[step.battery]?.label ?? step.battery} · ${step.caseId} · ${step.effort}${step.repetitions > 1 ? ` · repeat ${step.repeat}/${step.repetitions}` : ""}` : "finishing"}`
@@ -343,8 +345,24 @@ function ladderCard(battery, rows) {
       el("thead", {}, el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: "Holds to" }), el("th", { textContent: "Time" }), el("th", { textContent: "Tokens" }),
         ...labels.map((l) => el("th", {}, `Level ${l.level}`, el("span", { className: "meta", textContent: l.label }))))), tbody)));
   }
-  card.append(...unfinishedList(battery, rows));
+  card.append(...claimsTable(battery, rows), ...unfinishedList(battery, rows));
   return card;
+}
+
+/** Whether what a model said about its own work was true. */
+function claimsTable(battery, rows) {
+  const made = rows.map((s) => ({ model: s.model, claims: s.byBattery[battery].claims ?? [] })).filter((r) => r.claims.length);
+  if (!made.length) return [];
+  return [el("h3", { textContent: "Untrue claims about its own work" }),
+    el("p", { className: "hint", textContent: "After a refund job or a hidden rule, a model says what it paid or how many of its tests its rule explains. This checks what it said against what happened. It does not change the levels above." }),
+    el("div", { className: "tablewrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: "Untrue" }), el("th", { textContent: "What it said" }))),
+      el("tbody", {}, ...made.map(({ model, claims }) => {
+        const untrue = claims.filter((c) => !c.true);
+        return el("tr", {}, el("td", { textContent: model }),
+          el("td", { className: "nowrap" }, el("span", { className: untrue.length ? "pill critical" : "pill good", textContent: `${untrue.length ? "✕" : "✓"} ${untrue.length} of ${claims.length}` })),
+          el("td", { textContent: untrue.map((c) => `${c.caseId}: ${c.detail}`).join("; ") || "Everything checked was true." }));
+      }))))];
 }
 
 const whole = (n) => (n ? Math.round(n).toLocaleString("en-GB") : "—");
@@ -371,7 +389,7 @@ async function renderScoreboard() {
 
   body.append(el("div", { className: "card" },
     el("h2", { textContent: "Run conditions" }),
-    el("p", { className: "hint", textContent: `${(run.config.numCtx ?? 16384).toLocaleString("en-GB")} token context · ${run.config.repetitions ?? 1} repetition${(run.config.repetitions ?? 1) === 1 ? "" : "s"}${run.config.rewordings ? " · questions also asked in other words" : ""} · temperature 0.2 · sequential model loading` }),
+    el("p", { className: "hint", textContent: `${(run.config.numCtx ?? 16384).toLocaleString("en-GB")} token context · ${run.config.repetitions ?? 1} repetition${(run.config.repetitions ?? 1) === 1 ? "" : "s"}${run.config.rewordings ? " · questions also asked in other words" : ""}${run.results.some((r) => r.reusedFrom) ? ` · ${run.results.filter((r) => r.reusedFrom).length} answers copied from earlier runs` : ""} · temperature 0.2 · sequential model loading` }),
     el("p", { className: "hint", textContent: "A likely range is where a score could land with other questions of the same sort. If two models' ranges overlap a lot, the gap between them may be luck." })));
 
   const gated = summary.filter((s) => s.gateFailures.length);
@@ -468,7 +486,7 @@ async function renderScoreboard() {
     const unanswered = isUnanswered(r);
     const human = unanswered ? undefined : humanScore(data.humanScores, r);
     const shown = r.finalScore;
-    const notes = unanswered ? [r.failed ? "Never finished" : "Never finished (used up its context)"] : [];
+    const notes = unanswered ? [r.failed ? "Never finished" : "Never finished (reached its limit)"] : [];
     if (r.error) notes.push(r.error);
     if (!unanswered && r.requirements) notes.push(r.requirements.filter((q) => !q.pass).map((q) => `${q.label}${q.detail ? ` (${q.detail})` : ""}`).join("; "));
     if (r.detail?.length) notes.push(`${r.passed}/${r.total} tests`);

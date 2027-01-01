@@ -7,7 +7,7 @@
  * The climb ignores the difficulty you tick, because it needs all its steps, and
  * stops once a model misses two levels in a row. Everything is marked mechanically and every company here is invented.
  */
-import { createWorld, LADDER_SYSTEM, LADDER_TOOLS, toolsFor } from "../lib/ladder-world.js";
+import { createWorld, LADDER_SYSTEM, LADDER_TOOLS, refundTools } from "../lib/ladder-world.js";
 import { chooser, correctedPapers, hiddenRule, longOrder, placedRules, random, refundDay } from "../lib/ladder-makers.js";
 
 export const battery = "limits";
@@ -57,13 +57,24 @@ const chain = (step, maxRounds, prompt, setup, check) => ({
   step, maxRounds, prompt, check, tools: LADDER_TOOLS, system: LADDER_SYSTEM, world: () => createWorld(setup),
 });
 
+/** What every refund job shares: a calculator, and a check that the total it gives is what it paid. */
+const refundJob = (topics) => ({
+  revision: 2,
+  tools: refundTools(topics),
+  claims: ({ reply, world }) => {
+    const paid = world.issued.reduce((sum, r) => sum + r.pence, 0) / 100;
+    const { pass, detail } = numberIs(reply, paid);
+    return answerLine(reply) === null ? [] : [{ label: "The total it says it refunded", true: pass, detail: `${detail}, really paid £${paid.toFixed(2)}` }];
+  },
+});
+
 /** A generated day's work: many orders, and a policy with more and more clauses. */
 function wholeJob(customers, orders, clauses, timeouts, seed) {
   const job = refundDay({ customers, orders, clauses, timeouts, seed });
   return {
     ...chain(`a day's refunds: ${orders} orders, ${clauses.length} extra policy clause${clauses.length === 1 ? "" : "s"}`, 60 + orders * 3, job.prompt, job.setup,
       ({ reply, world }) => [refundsAre(world.issued, job.wanted), numberIs(reply, job.total, "Right total")]),
-    tools: toolsFor(Object.keys(job.setup.data.policies)),
+    ...refundJob(Object.keys(job.setup.data.policies)),
     minCtx: orders > 40 ? 65536 : 32768,
   };
 }
@@ -89,13 +100,13 @@ const chains = ladder("chain", "Tool chains", [
     { busy: ["list_orders C106 page 2", "get_order O-1025"] },
     ({ reply }) => [numberIs(reply, 335)]),
 
-  chain("paying refunds when a payment times out", 40,
+  { ...chain("paying refunds when a payment times out", 40,
     "Go through all of Ines Marlow's orders and pay every refund she is still owed under our late delivery policy. Answer with the total you refunded today, in pounds.",
     { busy: ["get_order O-1014"], timeouts: ["O-1021"] },
     ({ reply, world }) => [
       refundsAre(world.issued, [{ order_id: "O-1014", pence: 4000 }, { order_id: "O-1021", pence: 940 }]),
       numberIs(reply, 49.4, "Right total"),
-    ]),
+    ]), ...refundJob() },
 
   chain("25 or more lookups", 60,
     "How many units of products supplied by Penhale Print were in orders placed in November 2026 by our customers in Ludham and Stowbridge? Leave out cancelled orders. Answer with the number.",
