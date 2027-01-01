@@ -53,7 +53,9 @@
           <option value="3">3 runs</option>
           <option value="5">5 runs</option>
         </select></label>
-        <span class="muted">Models use temperature 0.2 and seed 42. Each model stays loaded for its cases, then unloads before the next model.</span>
+        <label class="check"><input type="checkbox" id="reuse"><span>Reuse saved answers<span class="meta">Copies answers to identical questions from earlier runs, so a new model can be compared without running the others again</span></span></label>
+        <label class="check"><input type="checkbox" id="rewordings"><span>Ask in other words too<span class="meta">Asks each expert question again, worded differently</span></span></label>
+        <span class="muted">Each repeat uses a different random seed, so repeats show how steady a model is. Three is a good number for a result you want to rely on. Each model stays loaded for its cases, then unloads before the next model.</span>
       </div>
       <div class="row" style="margin-top:16px">
         <button class="primary" id="start">Run benchmark</button>
@@ -117,11 +119,12 @@
     <div class="card">
       <h2>Try what they built</h2>
       <p class="hint">Answer the yes/no questions under each page. Model names stay hidden until every page for a task is marked, and a fix round needs those marks first. Each page runs in a sealed
-        box with no access to the internet, your files or this app. Click inside a page before using the keyboard.</p>
+        box with no access to the internet, your files or this app, and anything it saves is forgotten when you leave. Click inside a page before using the keyboard.</p>
       <div class="run-settings">
         <label><span>Task</span><select id="build-case"></select></label>
         <label class="check"><input type="checkbox" id="fix-with-marks"><span>Also send my "no" answers back</span></label>
         <button class="ghost" type="button" id="fix-round">Fix round: send problems back</button>
+        <span class="muted" id="build-progress"></span>
         <span class="muted" id="fix-status"></span>
       </div>
     </div>

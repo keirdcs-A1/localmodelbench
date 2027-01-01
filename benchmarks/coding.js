@@ -300,6 +300,7 @@ export const cases = [
   // ---------------- expert ----------------
   {
     "id": "code-cache-with-expiry",
+    "rewordings": ["Implement `runCache(capacity, ops)` in JavaScript: a least-recently-used cache whose entries can expire. `ops` is a list of arrays, each one [\"get\", time, key], [\"set\", time, key, value] or [\"set\", time, key, value, ttl], with times that never go down. Return an array holding one result per get: the stored value, or null when the key is missing or expired. An entry set with a ttl has expired once time >= set time + ttl; an entry set without one never expires. Every set, and every get that finds a value, makes its key the most recently used. Setting a key that is already there replaces both its value and its expiry. When a set needs room, first remove all expired keys; if the cache is still full and the key is new, evict the least recently used key."],
     "tier": "expert",
     "functionName": "runCache",
     "prompt": "Write a JavaScript function `runCache(capacity, ops)` that simulates a least-recently-used cache with expiry. Each op is an array: [\"set\", time, key, value] or [\"set\", time, key, value, ttl] or [\"get\", time, key]. Times never decrease. A key set with a ttl is expired at any time >= set time + ttl; without a ttl it never expires. Setting an existing key replaces its value and expiry. A successful get and any set make that key the most recently used. Before a set evicts anything, remove every expired key; then, only if the cache is still full and the key is new, evict the least recently used key. Return an array with one entry per get: the value, or null if missing or expired.",
@@ -353,6 +354,7 @@ export const cases = [
   },
   {
     "id": "code-working-days",
+    "rewordings": ["I need a JavaScript function `addWorkingDays(start, n, holidays)` that returns a date as a YYYY-MM-DD string. `start` is a YYYY-MM-DD string, `holidays` a list of them, and `n` a whole number. Working days are Mondays to Fridays that are not in `holidays`. When n is above 0, step forward from start and return the nth working day after it, never counting start itself. When n is below 0, do the same going backwards. When n is 0, return start if it is a working day and otherwise the first working day after it. The answer must be the same whatever time zone the computer is set to."],
     "tier": "expert",
     "functionName": "addWorkingDays",
     "prompt": "Write a JavaScript function `addWorkingDays(start, n, holidays)`. `start` is a YYYY-MM-DD string, `n` is an integer and `holidays` is an array of YYYY-MM-DD strings. A working day is Monday to Friday and not a holiday. For positive n, move forward until you have passed n working days (the start date itself never counts). For negative n, do the same backwards. For n = 0, return start if it is a working day, otherwise the next working day. Return a YYYY-MM-DD string. The result must not depend on the computer's time zone.",
@@ -389,6 +391,7 @@ export const cases = [
   },
   {
     "id": "code-justify-text",
+    "rewordings": ["Write `justify(text, width)` in JavaScript to set text in fully justified lines. It returns an array of strings, every one exactly `width` characters. Split the text into words on any run of whitespace; if there are no words, return an empty array. Fill each line with as many words as fit using single spaces, then widen the gaps to reach the full width, as evenly as possible, with leftover spaces going to the gaps furthest left. Two kinds of line are not widened, and are padded with spaces on the right instead: the last line, and a line with only one word. If a word is longer than width, chop it into pieces of width characters. Each full piece is a line of its own, and whatever is left over is handled like any other word."],
     "tier": "expert",
     "functionName": "justify",
     "prompt": "Write a JavaScript function `justify(text, width)` that returns an array of lines, each exactly `width` characters long. Words are separated by any amount of whitespace. Put as many words on each line as fit with single spaces. Share the extra spaces between the gaps as evenly as possible, giving any remainder to the leftmost gaps. The last line, and any line holding a single word, is left-aligned and padded on the right with spaces. A word longer than width is cut into pieces of width characters: each full piece takes its own line, and the leftover piece is treated as an ordinary word. Text with no words returns an empty array.",
@@ -440,6 +443,7 @@ export const cases = [
   },
   {
     "id": "code-share-gains",
+    "rewordings": ["Write a JavaScript function `realisedGains(trades)` that returns {gain, held}: the total realised gain in pence and the number of shares still held. Sales use up the oldest shares first, and all money is in whole pence. A trade is {type, shares, pence, fee}. For type \"buy\", add a lot that cost shares*pence + fee. For type \"sell\", the money received is shares*pence - fee, set against the cost of the shares used; if a lot is only partly used, the cost taken from it is its remaining cost times the fraction of its remaining shares used, rounded to the nearest penny, and the rest of the cost stays with the lot. For type \"split\", which looks like {type: \"split\", shares: r}, multiply the shares in every lot by r and leave the costs alone. Return null if a trade's shares are not above 0, or if a sale is for more shares than are held."],
     "tier": "expert",
     "functionName": "realisedGains",
     "prompt": "Write a JavaScript function `realisedGains(trades)` that works out realised profit on one share, matching sales against the oldest shares first. All money is whole pence. Each trade is {type, shares, pence, fee}. A buy adds a lot costing shares*pence + fee. A sell receives shares*pence - fee and uses up the oldest lots first; when only part of a lot is used, the cost taken is the lot's remaining cost times the fraction of its remaining shares, rounded to the nearest penny, and the rest stays with the lot. A {type: \"split\", shares: r} multiplies the number of shares in every lot by r and leaves costs unchanged. Return {gain, held}: total realised gain in pence and shares still held. Return null if any trade has shares that are not above 0, or sells more than is held.",
@@ -491,6 +495,7 @@ export const cases = [
   },
   {
     "id": "code-mini-spreadsheet",
+    "rewordings": ["Build a tiny spreadsheet: a JavaScript function `evaluateSheet(cells)` that takes an object of cells and returns an object with the same keys and the computed number for each. Cell names are one capital letter and a row number, like B2. A cell holds either a number or a string formula that begins with = and is a list of terms joined by +. Each term is a number, a cell name, or SUM(X:Y), which adds every cell in the rectangle from X to Y, as in SUM(A1:B3). Cells that are not in the object count as 0. If a cell depends on itself, whether directly or by way of other cells, its value is \"#CYCLE\", and so is the value of every cell that depends on such a cell."],
     "tier": "expert",
     "functionName": "evaluateSheet",
     "prompt": "Write a JavaScript function `evaluateSheet(cells)`. Keys are cell names such as A1 (one capital letter and a row number). A value is a number, or a formula string starting with = made of terms joined by +. A term is a number, a cell name, or SUM(X:Y) over the rectangle between two cells, for example SUM(A1:B3). A cell that does not exist counts as 0. Return an object with the same keys and each cell's computed number. Any cell that depends on itself, directly or through others, and any cell that depends on such a cell, has the value \"#CYCLE\".",

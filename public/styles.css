@@ -211,3 +211,8 @@ a.ghost { text-decoration: none; }
 .builds .question { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-top: 6px; }
 .builds .question span { flex: 1; }
 .builds button[aria-pressed="true"] { border-color: #2a78d6; font-weight: 600; }
+
+.nowrap { white-space: nowrap; }
+.card h3 { font-size: 14px; margin: 18px 0 6px; }
+table.ladder th { vertical-align: top; min-width: 92px; }
+table.ladder th .meta { display: block; margin-top: 3px; font-weight: 400; text-transform: none; letter-spacing: 0; }

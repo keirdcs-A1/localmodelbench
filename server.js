@@ -27,14 +27,14 @@ import {
   LOCAL_SUITE_ERRORS,
   TIERS,
   EFFORTS,
-  USING_LOCAL,
-} from "./lib/runner.js";
+  USING_LOCAL, findSaved, isUnanswered } from "./lib/runner.js";
 import { saveJsonSuite, deleteJsonSuite } from "./lib/suites.js";
 import { judge, releaseAssessor, summariseMarks } from "./lib/assessor.js";
 import { buildReport } from "./lib/report.js";
-import { timePerModel, remainingMs } from "./lib/progress.js";
-import { chat } from "./lib/ollama.js";
-import { extractHtml, fixMessages, latest, BUILD_TIMEOUT_MS, MAX_FIX_ROUNDS } from "./lib/build.js";
+import { timeLeft, timing } from "./lib/progress.js";
+import { whyUnfinished } from "./lib/unfinished.js";
+import { ANSWER_TIMEOUT_MS, chat } from "./lib/ollama.js";
+import { extractHtml, fixMessages, latest, MAX_FIX_ROUNDS } from "./lib/build.js";
 import { draftTest } from "./lib/draft.js";
 import { saveRun, loadRun, listRuns, loadHumanScores, saveHumanScore, reconcileStaleRuns } from "./lib/store.js";
 
@@ -68,14 +68,30 @@ function refusal(req) {
   return null;
 }
 
-/** Average seconds per answer for each model in past runs, newest run winning. */
-async function pastTimings() {
-  const times = {};
-  for (const { id } of (await listRuns({ activeRunId: current?.run?.id })).slice(0, 10)) {
-    const run = await loadRun(id, { activeRunId: current?.run?.id });
-    for (const [model, ms] of Object.entries(timePerModel(run?.results ?? []))) times[model] ??= ms;
-  }
-  return times;
+/** Answers from the fifteen newest saved runs, newest first. Kept until a run starts or ends. */
+let pastRuns = null;
+function loadPast() {
+  pastRuns ??= (async () => {
+    const runs = [];
+    for (const { id } of (await listRuns({ activeRunId: current?.run?.id })).slice(0, 15)) {
+      const run = await loadRun(id, { activeRunId: current?.run?.id });
+      if (id !== current?.run?.id || run?.status !== "running") runs.push((run?.results ?? []).map((r) => ({ ...r, runId: r.runId ?? id })));
+    }
+    return runs;
+  })().catch(() => []);
+  return pastRuns;
+}
+const timingsOf = (runs) => runs.map((rows) => rows.filter((r) => whyUnfinished(r, isUnanswered(r)) !== "error").map(timing));
+
+/** A plan, with the saved answers it can use and the steps they cover marked. */
+async function planRun(config) {
+  const plan = buildPlan(config);
+  const digests = Object.fromEntries((await listModels().catch(() => [])).map((m) => [m.name, m.digest]));
+  const runs = await loadPast();
+  const saved = findSaved(plan, runs, digests);
+  if (config.reuse) for (const step of saved.keys()) step.reused = true;
+  for (const step of plan) if (digests[step.model]) step.digest = digests[step.model];
+  return { plan, runs, saved };
 }
 
 /** Answers in a run that still need a judgement, with any that must stay on this computer removed. */
@@ -125,7 +141,7 @@ function startFixes(run, requests) {
     for (const { result, errors, failed } of requests) {
       try {
         const res = await chat({ model: result.model, messages: fixMessages(result.prompt, latest(result).html, errors, failed),
-          effort: result.effort, numCtx: run.config.numCtx, timeoutMs: BUILD_TIMEOUT_MS });
+          effort: result.effort, numCtx: run.config.numCtx, timeoutMs: ANSWER_TIMEOUT_MS });
         const html = extractHtml(res.content);
         if (!html) throw new Error("no web page found in the reply");
         (result.fixes ??= []).push({ html, errors, failed });
@@ -203,8 +219,35 @@ async function serveStatic(res, urlPath) {
   }
 }
 
+/** What to run, from a request, or the reason it can't be run. */
+function readConfig(body) {
+  const repetitions = Number(body.repetitions ?? 1);
+  const numCtx = Number(body.numCtx ?? 16384);
+  const config = {
+    models: (body.models ?? []).filter(Boolean),
+    batteries: (body.batteries ?? []).filter((b) => BATTERIES[b]),
+    tiers: (body.tiers ?? []).filter((t) => TIERS.includes(t)),
+    efforts: (body.efforts ?? []).filter((e) => EFFORTS.includes(e)),
+    repetitions,
+    rewordings: body.rewordings === true,
+    reuse: body.reuse === true,
+    numCtx,
+  };
+  if (!config.models.length || !config.batteries.length || !config.tiers.length || !config.efforts.length) {
+    return { error: "pick at least one model, battery, tier and effort" };
+  }
+  if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 5) {
+    return { error: "repetitions must be an integer from 1 to 5" };
+  }
+  if (!Number.isInteger(numCtx) || numCtx < 2048 || numCtx > 262144) {
+    return { error: "context size must be between 2,048 and 262,144 tokens" };
+  }
+  return { config };
+}
+
 async function startRun(config) {
-  const plan = buildPlan(config);
+  pastRuns = null;
+  const { plan, runs, saved } = await planRun(config);
   const run = {
     id: `run-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 6)}`,
     startedAt: new Date().toISOString(),
@@ -215,7 +258,7 @@ async function startRun(config) {
     done: 0,
     results: [],
   };
-  const past = await pastTimings().catch(() => ({}));
+  const past = timingsOf(runs);
   current = { run, plan, past, cancelled: false, currentStep: plan[0] ?? null, stepStartedAt: Date.now() };
   await saveRun(run);
 
@@ -227,6 +270,7 @@ async function startRun(config) {
     try {
       const results = await executePlan(plan, {
         shouldStop: () => current?.cancelled,
+        saved: config.reuse ? saved : undefined,
         onProgress: ({ index, record, step }) => {
           record.runId = run.id;
           run.done = index;
@@ -246,9 +290,12 @@ async function startRun(config) {
       run.error = String(error.message ?? error);
     } finally {
       run.finishedAt = new Date().toISOString();
+      // Levels skipped after a model broke were planned but never needed.
+      if (run.status === "finished") run.total = run.results.length;
       run.done = run.results.length;
       await saving;
       await saveRun(run).catch(() => {});
+      pastRuns = null;
     }
   })();
 
@@ -295,7 +342,7 @@ const server = createServer(async (req, res) => {
     if (route === "/api/benchmarks") {
       const out = {};
       for (const [name, cases] of Object.entries(BATTERIES)) {
-        out[name] = cases.map((c) => ({ id: c.id, tier: c.tier, category: c.category ?? null, prompt: c.prompt, humanScored: Boolean(c.rubric?.length) }));
+        out[name] = cases.map((c) => ({ id: c.id, tier: c.tier, category: c.category ?? null, prompt: c.prompt, humanScored: Boolean(c.rubric?.length), wordings: 1 + (c.rewordings?.length ?? 0), level: c.level ?? null, levelLabel: c.levelLabel ?? null }));
       }
       return json(res, 200, out);
     }
@@ -305,25 +352,8 @@ const server = createServer(async (req, res) => {
       if (marking?.running) return json(res, 409, { error: "answers are still being marked" });
       if (fixing?.running) return json(res, 409, { error: "pages are still being fixed" });
       const body = await readBody(req);
-      const repetitions = Number(body.repetitions ?? 1);
-      const numCtx = Number(body.numCtx ?? 16384);
-      const config = {
-        models: (body.models ?? []).filter(Boolean),
-        batteries: (body.batteries ?? []).filter((b) => BATTERIES[b]),
-        tiers: (body.tiers ?? []).filter((t) => TIERS.includes(t)),
-        efforts: (body.efforts ?? []).filter((e) => EFFORTS.includes(e)),
-        repetitions,
-        numCtx,
-      };
-      if (!config.models.length || !config.batteries.length || !config.tiers.length || !config.efforts.length) {
-        return json(res, 400, { error: "pick at least one model, battery, tier and effort" });
-      }
-      if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 5) {
-        return json(res, 400, { error: "repetitions must be an integer from 1 to 5" });
-      }
-      if (!Number.isInteger(numCtx) || numCtx < 2048 || numCtx > 262144) {
-        return json(res, 400, { error: "context size must be between 2,048 and 262,144 tokens" });
-      }
+      const { config, error } = readConfig(body);
+      if (error) return json(res, 400, { error });
       const run = await startRun(config);
       return json(res, 200, { id: run.id, total: run.total });
     }
@@ -340,7 +370,9 @@ const server = createServer(async (req, res) => {
         currentStep: current.currentStep,
         elapsedMs: (run.finishedAt ? Date.parse(run.finishedAt) : Date.now()) - Date.parse(run.startedAt),
         stepMs: Date.now() - current.stepStartedAt,
-        remainingMs: run.status === "running" ? remainingMs(current.plan, run.results, current.past, Date.now() - current.stepStartedAt) : 0,
+        remaining: run.status === "running"
+          ? timeLeft(current.plan, [run.results.map(timing), ...current.past], { done: run.done, stepMs: Date.now() - current.stepStartedAt })
+          : { low: 0, high: 0 },
         unanswered: run.results.filter((r) => r.unanswered).length,
         lastResults: run.results.slice(-6).map((r) => ({
           model: r.model,
@@ -361,7 +393,13 @@ const server = createServer(async (req, res) => {
       return json(res, 200, { cancelled: true });
     }
 
-    if (route === "/api/timings") return json(res, 200, await pastTimings());
+    if (route === "/api/estimate" && req.method === "POST") {
+      const { config, error } = readConfig(await readBody(req));
+      if (error) return json(res, 400, { error });
+      const { plan, runs, saved } = await planRun(config);
+      const known = config.models.every((m) => runs.some((rows) => rows.some((r) => r.model === m)));
+      return json(res, 200, { steps: plan.length, saved: saved.size, known, ...timeLeft(plan, [[], ...timingsOf(runs)]) });
+    }
 
     if (route === "/api/runs") return json(res, 200, await listRuns({ activeRunId: current?.run?.id }));
 
@@ -370,7 +408,7 @@ const server = createServer(async (req, res) => {
       const run = id ? await loadRun(id, { activeRunId: current?.run?.id }) : current?.run ?? null;
       if (!run) return json(res, 404, { error: "run not found" });
       const humanScores = await loadHumanScores();
-      const marked = { ...run, results: (run.results ?? []).map((r) => ({ ...r, finalScore: finalScore(r, humanScores) })) };
+      const marked = { ...run, results: (run.results ?? []).map((r) => ({ ...r, unanswered: isUnanswered(r), finalScore: finalScore(r, humanScores) })) };
       return json(res, 200, { run: marked, summary: summarise(run.results || [], humanScores), humanScores, agreement: assessorAgreement(run.results ?? [], humanScores) });
     }
 

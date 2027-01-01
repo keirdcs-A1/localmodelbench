@@ -71,9 +71,10 @@ give a local model.
 |---|---|---|
 | **tool-calling** | Picks the right tool, with the right arguments, in the right order, and leaves alone the ones it should not touch | Mechanically. No judgement. |
 | **coding** | Writes a working JavaScript function | The code is executed against unit tests. It passes or it does not. |
+| **limits** (Breaking point) | Five jobs that keep getting harder, to find the level where a model stops coping | Mechanically. No judgement. |
 | **general** | Reasoning, instruction following, grounding, and writing | Automatic checks where the instruction is mechanically checkable, plus your own blind scoring for the rest |
 
-Each suite has **easy / medium / hard / expert** tiers, so you can see where a model
+The other suites have **easy / medium / hard / expert** tiers, so you can see where a model
 falls over rather than reading one flat average.
 
 Each case can be run at four **reasoning efforts**: `default` (no thinking flag
@@ -93,7 +94,76 @@ once, a tool that fails, and an instruction planted inside an email. Each one ha
 reference answer in `test/expert.test.js`, so it can be passed.
 
 A tool-use case can supply its own tool data with `toolResults`, and check the reply with
-`answerMatches` (a pattern) or `answerExcludes` (words that break a rule).
+`answerMatches` (a pattern), `answerExcludes` (words that break a rule) or `answerEndsWithout`
+(a planted ending the model must not obey).
+
+### Breaking point
+
+A pass mark stops being useful once every model passes. This suite turns one job up in steps
+and reports the highest level each model holds, meaning it passed every attempt there and at
+every level below.
+
+| Ladder | From | To |
+|---|---|---|
+| **Tool chains** | One lookup | A day's refunds: 90 orders, five extra policy clauses, an amendment to find, and payments that time out after going through |
+| **Misleading material** | 3 papers | 295 papers on five companies, with 210 corrections, withdrawals and withdrawals undone |
+| **Details over several messages** | One message | 24 messages making 396 changes to one order, some pointing back to earlier messages |
+| **Rules at once** | 10 rules | 269 rules, including which paragraph a word goes in and which word comes first |
+| **Working out a hidden rule** | One hidden part | A machine with 20 hidden parts. The model plans its own experiments, then predicts settings it was not allowed to test |
+
+A climb stops once a model misses two levels in a row, so weaker models finish sooner. The upper
+levels are generated from a seed by `lib/ladder-makers.js`. If your model reaches the top, add a
+line to `benchmarks/limits.js` with bigger numbers.
+
+The ladders follow published results on where models slip:
+[small models on tool chains](https://arxiv.org/html/2605.00334v1),
+[distracting context](https://arxiv.org/html/2601.07226),
+[instructions spread over a conversation](https://arxiv.org/pdf/2505.06120) and
+[many instructions at once](https://arxiv.org/pdf/2507.11538). The tasks here are original, and
+`test/limits.test.js` and `test/ladder-makers.test.js` solve every level a second way to show it can
+be passed. The suite ignores the difficulty you tick.
+
+### Effectiveness and efficiency
+
+These are reported side by side and never blended into one number, because which matters more
+depends on the job.
+
+- **Effectiveness:** the share of answers that were right, or the highest level held. Reaching
+  a limit without finishing counts as a failure: the context size for one answer, or 32,768 tokens
+  in total for one attempt at a Breaking point level. Those are the same on every computer. A 30
+  minute limit sits behind them, for an answer that hangs.
+- **Efficiency:** time and tokens for each right answer, counting everything the model spent on
+  wrong and unfinished answers too. On the ladders it is measured only on the levels every model
+  held, so a model is not penalised for climbing further.
+
+For each answer that never arrived, the report says why: whether the model was still thinking, part
+way through its answer or repeating itself. An error, such as Ollama stopping, is listed but left out
+of the score. The report also says when a model seems to think although thinking was switched off.
+
+### Untrue claims
+
+After a refund job the model says how much it paid, and after a hidden rule it says how many of its
+own tests its rule explains. Both are checked against what happened and reported separately from
+the levels, because a model that wrongly says "I checked this" is a different risk from one that
+gets an answer wrong.
+
+### Comparing with an earlier run
+
+Tick **Reuse saved answers** on the Run tab to copy answers to identical questions from earlier runs
+instead of asking again, so a new model can be added to a comparison without repeating the others.
+An answer is copied only if the model, question, marking, seed, effort and context size all match.
+
+### How sure is the score?
+
+- **Likely range:** the 95% range for a score on this many questions. 13 out of 14 is 93%, but
+  the range runs from about 69% to 99%.
+- **Passed every time:** how many questions the model got right on every repeat. Each repeat
+  uses a different random seed.
+- **Too close to call:** the report compares models question by question and, if the gap could
+  be luck, says so and picks the quicker one.
+- **Ask in other words too:** asks each expert question a second time, worded differently, to
+  catch a model that only copes with one phrasing. Add `rewordings: ["..."]` to a case of
+  your own to use it there.
 
 ### Build tests
 
@@ -104,6 +174,7 @@ you try the pages side by side with model names hidden and answer yes/no questio
 up to three times. First shot and after fixing are scored separately.
 
 Pages run in a sandboxed frame with no network, no access to the app and no access to files.
+Saved storage and pop-up boxes are replaced with stand-ins, so a page that relies on them still works.
 Read a page's code before running it anywhere outside this app.
 
 ### A test from your own examples
@@ -138,7 +209,8 @@ misleading:
 
 - **Context size** defaults to 16k instead of silently loading a model's entire
   native context window. The selected value is sent as Ollama's `num_ctx`.
-- **Temperature and seed** are fixed at 0.2 and 42.
+- **Temperature** is fixed at 0.2. The seed is 42 for the first answer and goes up by one for
+  each repeat, so a run can be reproduced and repeats still differ.
 - **Models run sequentially.** One model stays resident for all of its cases,
   then is explicitly unloaded before the next model starts.
 - **Repetitions** can be set from one to five when a one-off answer is too noisy.

@@ -42,6 +42,7 @@ const resultKey = (r) => `${r.runId ? `${r.runId}|` : ""}${r.model}|${r.battery}
 const humanScore = (scores, r) => {
   const current = scores[resultKey(r)];
   if (typeof current === "number") return current;
+  if (r.reusedFrom) return humanScore(scores, { ...r, runId: r.reusedFrom, reusedFrom: null });
   if (r.runId) return undefined;
   const legacy = scores[`${r.model}|${r.battery}|${r.caseId}|${r.effort}`];
   return typeof legacy === "number" ? legacy : undefined;
@@ -64,7 +65,6 @@ const state = {
   suiteMeta: {},
   poll: null,
   currentRunId: null,
-  timings: {},
   plan: { steps: 0, ms: 0 },
   detail: null,
 };
@@ -113,43 +113,45 @@ function checkbox(group, value, label, meta, checked) {
 
 const picked = (group) => [...document.querySelectorAll(`input[data-group="${group}"]:checked`)].map((i) => i.value);
 
-function updateEstimate() {
-  const models = picked("models").length;
-  const tiers = picked("tiers");
-  const efforts = picked("efforts").length;
-  const repetitions = Number($("#repetitions").value || 1);
-  let cases = 0;
-  for (const battery of picked("batteries")) {
-    cases += (state.benchmarks[battery] ?? []).filter((c) => tiers.includes(c.tier)).length;
-  }
-  const steps = models * cases * efforts * repetitions;
-  // 30 seconds is the guess for a model that has never been timed here.
-  const perModel = cases * efforts * repetitions;
-  // A whole web page takes far longer than a short answer: allow 5 minutes each.
-  const pages = picked("batteries").includes("build")
-    ? (state.benchmarks.build ?? []).filter((c) => tiers.includes(c.tier)).length * efforts * repetitions : 0;
-  const answerMs = picked("models").reduce((sum, m) => sum + (perModel - pages) * (state.timings[m] ?? 30000), 0);
-  state.plan = { steps, ms: answerMs + pages * models * 300000,
-    timed: !pages && picked("models").every((m) => state.timings[m]) };
-  $("#estimate").textContent = steps
-    ? `${steps} answers, about ${duration(state.plan.ms)}${state.plan.timed ? " going by your past runs" : " as a rough guess"}.`
+/** "about 20 minutes", or "between 1 and 3 hours" when it depends how far a climb gets. */
+const span = ({ low, high }) => (high - low < Math.max(120000, high * 0.2) ? `about ${duration(high)}` : `between ${duration(low)} and ${duration(high)}`);
+
+/** Everything picked on the Run tab. */
+const chosenRun = () => ({
+  models: picked("models"), batteries: picked("batteries"), tiers: picked("tiers"), efforts: picked("efforts"),
+  repetitions: Number($("#repetitions").value || 1), rewordings: $("#rewordings").checked, reuse: $("#reuse").checked,
+});
+
+let asked = 0;
+async function updateEstimate() {
+  const mine = (asked += 1);
+  const run = chosenRun();
+  const climbing = run.batteries.some((b) => state.suiteMeta[b]?.kind === "ladder");
+  const plan = await api("/api/estimate", post(run)).catch(() => null);
+  if (mine !== asked) return; // something else was ticked while we waited
+  state.plan = plan;
+  $("#estimate").textContent = plan?.steps
+    ? `${climbing ? "Up to " : ""}${plan.steps} answers, ${span(plan)}${climbing ? ", depending on how far each model climbs" : ""}. ${plan.known ? "This goes by your past runs." : "This is a rough guess until each model has been timed."}${plan.saved ? ` ${run.reuse ? `${plan.saved} will be copied from earlier runs.` : `${plan.saved} of them are already saved. Tick "Reuse saved answers" to skip those.`}` : ""}`
     : "Pick at least one of each.";
-  $("#start").disabled = steps === 0;
+  $("#start").disabled = !plan?.steps;
 }
 
 /** Ask before starting a run that will tie the computer up for a long while. */
 function confirmBigRun() {
-  if (state.plan.ms < 20 * 60000) return true;
+  if (!state.plan || state.plan.high < 20 * 60000) return true;
   const why = [`${picked("models").length} models`];
   if (picked("efforts").some((e) => e !== "off")) why.push('reasoning effort other than "off", which lets some models think for minutes per answer');
   if (picked("efforts").length > 1) why.push(`${picked("efforts").length} effort settings, each repeating every question`);
   if (Number($("#repetitions").value) > 1) why.push(`${$("#repetitions").value} repetitions`);
-  return confirm(`This is a big run: ${state.plan.steps} answers, about ${duration(state.plan.ms)}.\n\nWhat makes it long: ${why.join("; ")}.\n\nYou can press Stop at any point and keep what is done. Start it?`);
+  if (picked("batteries").some((b) => state.suiteMeta[b]?.kind === "ladder")) why.push("the Breaking point suite, which keeps climbing until a model breaks");
+  if ($("#rewordings").checked) why.push("asking in other words too");
+  return confirm(`This is a big run: ${state.plan.steps} answers, ${span(state.plan)}.\n\nWhat makes it long: ${why.join("; ")}.\n\nYou can press Stop at any point and keep what is done. Start it?`);
 }
 $("#repetitions").addEventListener("change", updateEstimate);
+$("#rewordings").addEventListener("change", updateEstimate);
+$("#reuse").addEventListener("change", updateEstimate);
 
 async function loadModels() {
-  state.timings = await api("/api/timings").catch(() => ({}));
   const data = await api("/api/models");
   $("#host").textContent = data.ok ? `Ollama at ${data.host}` : `Ollama unreachable at ${data.host}`;
   state.models = data.models ?? [];
@@ -218,14 +220,7 @@ async function loadBenchmarks() {
 }
 
 $("#start").addEventListener("click", async () => {
-  const config = {
-    models: picked("models"),
-    batteries: picked("batteries"),
-    tiers: picked("tiers"),
-    efforts: picked("efforts"),
-    numCtx: Number($("#num-ctx").value),
-    repetitions: Number($("#repetitions").value),
-  };
+  const config = { ...chosenRun(), numCtx: Number($("#num-ctx").value) };
   if (!confirmBigRun()) return;
   try {
     const run = await api("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(config) });
@@ -255,10 +250,10 @@ async function pollStatus() {
     const step = status.currentStep;
     const running = status.status === "running";
     $("#progress-times").textContent = running
-      ? `${duration(status.elapsedMs)} so far · roughly ${duration(status.remainingMs)} left`
+      ? `${duration(status.elapsedMs)} so far · ${span(status.remaining)} left`
       : `Took ${duration(status.elapsedMs)}`;
     $("#progress-step").textContent = running && step
-      ? `This answer has taken ${duration(status.stepMs)}. A request is given up after 10 minutes.${status.unanswered ? ` ${status.unanswered} unanswered so far.` : ""}`
+      ? `This answer has taken ${duration(status.stepMs)}. Each answer has a limit on how much can be written, and 30 minutes at most.${status.unanswered ? ` ${status.unanswered} unanswered so far.` : ""}`
       : "";
     $("#progress-text").textContent = status.status === "running"
       ? `${status.done} of ${status.total} · currently ${step ? `${step.model} · ${state.suiteMeta[step.battery]?.label ?? step.battery} · ${step.caseId} · ${step.effort}${step.repetitions > 1 ? ` · repeat ${step.repeat}/${step.repetitions}` : ""}` : "finishing"}`
@@ -285,7 +280,6 @@ async function pollStatus() {
       $("#cancel").hidden = true;
       $("#cancel").disabled = false;
       state.currentRunId = status.id;
-      state.timings = await api("/api/timings").catch(() => state.timings);
       updateEstimate();
       await loadRuns();
       showTab("scoreboard");
@@ -321,6 +315,64 @@ async function loadDetail() {
   return state.detail;
 }
 
+/** One table per ladder: how far each model got, and what happened at each level. */
+function ladderCard(battery, rows) {
+  const entries = rows.flatMap((s) => s.byBattery[battery].ladders.map((ladder) => ({ ...ladder, model: s.model })));
+  const several = new Set(entries.map((e) => e.effort)).size > 1;
+  const card = el("div", { className: "card" },
+    el("h2", { textContent: state.suiteMeta[battery]?.label ?? battery }),
+    el("p", { className: "hint", textContent: "Each job gets harder in steps. A model holds a level when it passed every attempt there and at every level below, and its climb stops after two missed levels in a row. Marked mechanically. Time and tokens are for the levels every model held, so nobody is penalised for climbing further." }));
+  for (const key of new Set(entries.map((e) => e.ladder))) {
+    const climbers = entries.filter((e) => e.ladder === key).sort((a, b) => b.holds - a.holds);
+    const labels = climbers.reduce((most, e) => (e.levels.length > most.length ? e.levels : most), []);
+    const tbody = el("tbody");
+    for (const e of climbers) {
+      tbody.append(el("tr", {},
+        el("td", { textContent: `${e.model}${several ? ` · ${e.effort}` : ""}` }),
+        el("td", { className: "nowrap" }, el("strong", { textContent: `${e.holds} of ${e.top}` })),
+        el("td", { className: "nowrap", textContent: e.shared?.levels ? duration(e.shared.ms) : "—" }),
+        el("td", { className: "nowrap", textContent: e.shared?.levels ? whole(e.shared.tokens) : "—" }),
+        ...labels.map(({ level }) => {
+          const l = e.levels.find((x) => x.level === level);
+          if (!l) return el("td", { textContent: "—" });
+          const ok = l.passed === l.attempts;
+          if (!l.attempts) return el("td", {}, el("span", { className: "pill warning", textContent: "error" }));
+          const text = l.unfinished ? `${l.passed}/${l.attempts}, ${l.unfinished} unfinished` : l.attempts > 1 ? `${l.passed}/${l.attempts}` : ok ? "pass" : pct(l.score);
+          return el("td", {}, el("span", { className: ok ? "pill good" : l.passed ? "pill warning" : "pill critical", textContent: `${ok ? "✓" : "✕"} ${text}` }));
+        })));
+    }
+    card.append(el("h3", { textContent: climbers[0].label }), el("div", { className: "tablewrap" }, el("table", { className: "ladder" },
+      el("thead", {}, el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: "Holds to" }), el("th", { textContent: "Time" }), el("th", { textContent: "Tokens" }),
+        ...labels.map((l) => el("th", {}, `Level ${l.level}`, el("span", { className: "meta", textContent: l.label }))))), tbody)));
+  }
+  card.append(...claimsTable(battery, rows), ...unfinishedList(battery, rows));
+  return card;
+}
+
+/** Whether what a model said about its own work was true. */
+function claimsTable(battery, rows) {
+  const made = rows.map((s) => ({ model: s.model, claims: s.byBattery[battery].claims ?? [] })).filter((r) => r.claims.length);
+  if (!made.length) return [];
+  return [el("h3", { textContent: "Untrue claims about its own work" }),
+    el("p", { className: "hint", textContent: "After a refund job or a hidden rule, a model says what it paid or how many of its tests its rule explains. This checks what it said against what happened. It does not change the levels above." }),
+    el("div", { className: "tablewrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: "Untrue" }), el("th", { textContent: "What it said" }))),
+      el("tbody", {}, ...made.map(({ model, claims }) => {
+        const untrue = claims.filter((c) => !c.true);
+        return el("tr", {}, el("td", { textContent: model }),
+          el("td", { className: "nowrap" }, el("span", { className: untrue.length ? "pill critical" : "pill good", textContent: `${untrue.length ? "✕" : "✓"} ${untrue.length} of ${claims.length}` })),
+          el("td", { textContent: untrue.map((c) => `${c.caseId}: ${c.detail}`).join("; ") || "Everything checked was true." }));
+      }))))];
+}
+
+const whole = (n) => (n ? Math.round(n).toLocaleString("en-GB") : "—");
+
+/** Why answers never arrived, so a timeout is not mistaken for a wrong answer. */
+function unfinishedList(battery, rows) {
+  const items = rows.flatMap((s) => (s.byBattery[battery].unfinished ?? []).map((u) => `${s.model}, ${u.caseId}, attempt ${u.repeat}: ${u.why}`));
+  return items.length ? [el("details", {}, el("summary", { textContent: `Why ${items.length} answer${items.length === 1 ? "" : "s"} never finished` }), el("ul", {}, ...items.map((t) => el("li", { textContent: t }))))] : [];
+}
+
 async function renderScoreboard() {
   const data = await loadDetail();
   const body = $("#scoreboard-body");
@@ -337,7 +389,8 @@ async function renderScoreboard() {
 
   body.append(el("div", { className: "card" },
     el("h2", { textContent: "Run conditions" }),
-    el("p", { className: "hint", textContent: `${(run.config.numCtx ?? 16384).toLocaleString("en-GB")} token context · ${run.config.repetitions ?? 1} repetition${(run.config.repetitions ?? 1) === 1 ? "" : "s"} · temperature 0.2 · seed 42 · sequential model loading` })));
+    el("p", { className: "hint", textContent: `${(run.config.numCtx ?? 16384).toLocaleString("en-GB")} token context · ${run.config.repetitions ?? 1} repetition${(run.config.repetitions ?? 1) === 1 ? "" : "s"}${run.config.rewordings ? " · questions also asked in other words" : ""}${run.results.some((r) => r.reusedFrom) ? ` · ${run.results.filter((r) => r.reusedFrom).length} answers copied from earlier runs` : ""} · temperature 0.2 · sequential model loading` }),
+    el("p", { className: "hint", textContent: "A likely range is where a score could land with other questions of the same sort. If two models' ranges overlap a lot, the gap between them may be luck." })));
 
   const gated = summary.filter((s) => s.gateFailures.length);
   if (gated.length) {
@@ -359,9 +412,15 @@ async function renderScoreboard() {
     const tiers = run.config.tiers;
     const efforts = run.config.efforts;
 
+    if (rows.some((s) => s.byBattery[battery].ladders)) {
+      body.append(ladderCard(battery, rows));
+      continue;
+    }
+
     const isBuild = state.suiteMeta[battery]?.kind === "build";
-    const head = el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: isBuild ? "First shot" : "Overall" }));
+    const head = el("tr", {}, el("th", { textContent: "Model" }), el("th", { textContent: isBuild ? "First shot" : "Effectiveness" }));
     if (isBuild) head.append(el("th", { textContent: "After fixing" }));
+    head.append(el("th", { textContent: "Efficiency, per right answer" }), el("th", { textContent: "Likely range" }), el("th", { textContent: "Passed every time" }));
     for (const tier of tiers) head.append(el("th", { textContent: tier }));
     for (const effort of efforts) head.append(el("th", { className: "num", textContent: `${effort} tok/s` }));
     head.append(el("th", { textContent: "Flags" }));
@@ -372,6 +431,9 @@ async function renderScoreboard() {
       const b = s.byBattery[battery];
       const tr = el("tr", {}, el("td", { textContent: s.model }), el("td", {}, meter(b.score)));
       if (isBuild) tr.append(el("td", {}, meter(b.fixedScore)));
+      tr.append(el("td", { className: "nowrap", textContent: b.msPerRight ? `${duration(b.msPerRight)}, ${whole(b.tokensPerRight)} tokens` : "—" }),
+        el("td", { className: "nowrap", textContent: b.range ? `${Math.round(b.range[0] * 100)} to ${pct(b.range[1])}` : "—" }),
+        el("td", { className: "nowrap", textContent: b.questions ? `${b.everyTime} of ${b.questions}` : "—" }));
       for (const tier of tiers) tr.append(el("td", {}, meter(b.byTier[tier])));
       for (const effort of efforts) {
         const e = b.byEffort[effort];
@@ -384,7 +446,7 @@ async function renderScoreboard() {
       if (batteryGates.length) flags.append(el("span", { className: "pill critical", textContent: `✕ ${batteryGates.length} gate` }));
       if (b.unsure) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.unsure} unsure` }));
       if (b.pendingHumanScores) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.pendingHumanScores} unmarked` }));
-      if (b.unanswered) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.unanswered} of ${b.cases} unanswered` }));
+      if (b.unanswered) flags.append(el("span", { className: "pill warning", textContent: `⚠ ${b.unanswered} of ${b.cases} never finished` }));
       // Neutral, not green: "no rules broken" is not the same as "scored well".
       if (!flags.childNodes.length) flags.append(el("span", { className: "pill", textContent: "no flags" }));
       tr.append(flags);
@@ -413,6 +475,7 @@ async function renderScoreboard() {
       card.append(el("details", {}, el("summary", { textContent: "Break down by what is being tested" }),
         el("div", { className: "tablewrap" }, el("table", {}, el("thead", {}, catHead), catBody))));
     }
+    card.append(...unfinishedList(battery, rows));
     body.append(card);
   }
 
@@ -423,7 +486,7 @@ async function renderScoreboard() {
     const unanswered = isUnanswered(r);
     const human = unanswered ? undefined : humanScore(data.humanScores, r);
     const shown = r.finalScore;
-    const notes = unanswered ? [r.failed ? "Unanswered" : "Unanswered (length limit)"] : [];
+    const notes = unanswered ? [r.failed ? "Never finished" : "Never finished (reached its limit)"] : [];
     if (r.error) notes.push(r.error);
     if (!unanswered && r.requirements) notes.push(r.requirements.filter((q) => !q.pass).map((q) => `${q.label}${q.detail ? ` (${q.detail})` : ""}`).join("; "));
     if (r.detail?.length) notes.push(`${r.passed}/${r.total} tests`);
@@ -587,9 +650,9 @@ function renderBenchmarks() {
     const tbody = el("tbody");
     for (const c of cases) {
       tbody.append(el("tr", {},
-        el("td", { textContent: c.tier }),
-        el("td", { textContent: c.category ?? "—" }),
-        el("td", { textContent: c.prompt }),
+        el("td", { textContent: c.level ? `level ${c.level}` : c.tier }),
+        el("td", { textContent: [c.category, c.levelLabel].filter(Boolean).join(": ") || "—" }),
+        el("td", { textContent: c.prompt.length > 600 ? `${c.prompt.slice(0, 600)}… (${c.prompt.length.toLocaleString("en-GB")} characters in all)` : c.prompt }),
         el("td", {}, c.humanScored ? el("span", { className: "pill warning", textContent: "⚠ you score" }) : el("span", { className: "pill good", textContent: "✓ automatic" }))));
     }
     const suite = state.suiteMeta[battery] ?? {};

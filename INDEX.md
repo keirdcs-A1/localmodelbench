@@ -4,7 +4,7 @@ Structural map for AI agents. Read this first, then `CODEMAP.md` for the file-by
 
 ## What it is
 
-A local scoreboard for local models: finds every model in Ollama, runs it through benchmark suites (tool-calling, coding, general; easy/medium/hard; four reasoning efforts) and scores it per job, plus real disk cost. Node, no dependencies, no build step. GitHub: `keirdcs-A1/localmodelbench` (branch `main`). Status: working.
+A local scoreboard for local models: finds every model in Ollama, runs it through benchmark suites (breaking point, tool-calling, coding, general, build; easy to expert; four reasoning efforts) and scores it per job, plus real disk cost. Node, no dependencies, no build step. GitHub: `keirdcs-A1/localmodelbench` (branch `main`). Status: working.
 
 ## Run and check
 
@@ -18,6 +18,10 @@ A local scoreboard for local models: finds every model in Ollama, runs it throug
 | `server.js` | Web server and API: **start here** |
 | `lib/` | The engine: `runner.js` (runs cases), `scoring.js`, `ollama.js` (talks to Ollama), `inventory.js` (installed models and disk cost), `sandbox.js` (runs generated code safely), `store.js` (saves results), `suites.js` and `load.js` (find suites) |
 | `lib/progress.js` | How long a run has left |
+| `lib/stats.js` | Likely ranges and whether two models are too close to call |
+| `benchmarks/limits.js`, `lib/ladder-makers.js`, `lib/ladder-world.js` | Breaking point suite: five ladders, the generators for the upper levels, and the fake wholesaler the tool chains use |
+| `lib/unfinished.js` | The token limit for one attempt, why an answer never arrived, and whether that counts as a failure |
+| `lib/calculate.js` | The calculator the refund jobs can use |
 | `lib/build.js`, `public/builds.js`, `benchmarks/build.js` | Build suite: pages, fix rounds, sealed frames |
 | `lib/draft.js` | Drafts a writing test from examples |
 | `lib/assessor.js`, `lib/report.js`, `lib/paths.js` | Yes/no marking by an assessor, the one-page report, and where data is saved |
